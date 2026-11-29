@@ -1,12 +1,13 @@
 [general]
 name=TMS for Korea
-qgisMinimumVersion=4.0
-description=Korean web map tile layers for QGIS 4.x — VWorld, Naver, OpenStreetMap and Azure Maps (Azure requires your own subscription key)
-about=한국 사용자를 위한 QGIS 지도 타일 플러그인입니다. 브이월드, 네이버 지도, OpenStreetMap, Azure 지도를 XYZ 타일 레이어로 추가합니다 (QGIS 4.x 전용. Azure 지도는 사용자 본인의 구독 키가 필요합니다). English: QGIS plugin for Korean and international users. Adds Korean web map tile layers (VWorld, Naver, OpenStreetMap, Azure Maps) as XYZ layers for QGIS 4.x. Azure Maps requires your own subscription key.
-version=4.1.5
+qgisMinimumVersion=3.40
+qgisMaximumVersion=4.99
+description=Korean web map tile layers for QGIS 3.40+ and 4.x — VWorld, Naver, OpenStreetMap and Azure Maps (own subscription key), plus Kakao Maps in the preview window (own JavaScript key)
+about=한국 사용자를 위한 QGIS 지도 타일 플러그인입니다. 브이월드, 네이버 지도, OpenStreetMap, Azure 지도를 XYZ 타일 레이어로 추가합니다 (QGIS 3.40 이상 및 4.x 지원. Azure 지도는 사용자 본인의 구독 키가 필요합니다). 카카오 지도는 공식 JavaScript SDK 로 「미리보기」 창에서만 표시되며(약관상 QGIS 레이어로 추가할 수 없음) 사용자 본인의 카카오 JavaScript 키가 필요합니다. English: QGIS plugin for Korean and international users. Adds Korean web map tile layers (VWorld, Naver, OpenStreetMap, Azure Maps) as XYZ layers for QGIS 3.40 or later and 4.x. Azure Maps requires your own subscription key. Kakao Maps is shown only in the preview window through Kakao's official JavaScript SDK and needs your own Kakao JavaScript key.
+version=4.1.6
 
 # tags are comma separated with spaces allowed
-tags=openlayers, vworld, naver, openstreetmap, osm, cadastral, azure, azure maps
+tags=openlayers, vworld, naver, openstreetmap, osm, cadastral, azure, azure maps, kakao
 
 homepage=https://github.com/mangosystem/qgis-tmsforkorea-plugin
 tracker=https://github.com/mangosystem/qgis-tmsforkorea-plugin
@@ -25,6 +26,142 @@ email=mapplus@gmail.com
 
 # Uncomment the following line and add your changelog entries:
 changelog=
+    4.1.6
+        - QGIS 3 호환: 최저 지원 QGIS 3.40 LTR, 주 지원 QGIS 4.4 LTR.
+          QGIS 3.40·3.44 LTR(Qt5)과 QGIS 4.x(Qt6) 양쪽에서 같은 코드로 동작하며,
+          metadata 에 qgisMinimumVersion=3.40, qgisMaximumVersion=4.99 를 지정했습니다.
+        - 3.0.5 에서 업데이트하시는 분께: 3.0.5 는 옛 QtWebKit 방식이라 4.x 계열은
+          XYZ 타일 방식으로 새로 만들어졌습니다. 그래서 더 이상 동작하지 않던
+          레이어(카카오, NGII, 망고 등)는 빠졌고, 현재 브이월드·네이버 지도 v5·
+          OpenStreetMap·Azure 지도를 제공합니다.
+        - 「미리보기」 창을 새 방식으로 다시 제공합니다. 3.0.5 의 미리보기는 QtWebKit
+          기반이라 Qt6 에서는 쓸 수 없었으므로, QGIS 기본 지도 캔버스로 새로 만들어
+          QGIS 3.40·3.44 와 4.x 에서 같은 코드로 동작합니다. 메뉴
+          「웹 > TMS for Korea > 미리보기」 로 열고(기본은 닫힘), 메인 지도의
+          위치·축척을 따라가며 메인 지도에 십자(✕) 표시, 새로 고침, 프로젝트에
+          레이어로 추가, JPG 저장, 범위 KML 복사를 지원합니다. 창을 X 로 닫으면
+          메뉴 체크도 함께 해제됩니다.
+        - 수정: 플러그인 레이어 종류를 QGIS 의 앱 공용 레지스트리에 등록하지 않아
+          3.0.5 로 저장한 프로젝트(type="plugin" 레이어)를 열 수 없던 문제를 고쳤습니다.
+          이제 3.0.5 프로젝트의 네이버 레이어는 열 때 XYZ 레이어로 자동 변환됩니다.
+          카카오 레이어는 약관상 QGIS 레이어로 열 수 없어, 지도는 표시되지 않지만
+          레이어를 프로젝트에 남기고, 카카오 지도는 「웹 > TMS for Korea > 카카오 지도 >
+          카카오 지도 미리보기 열기」에서 볼 수 있다는 안내(본인 JavaScript 키 필요)와 함께
+          메시지 바로 알려 드립니다. 종류를 알 수 없는 옛 레이어를
+          OpenStreetMap 으로 대체하는 경로가 존재하지 않는 이름을 찾던 것도 바로잡았습니다.
+        - 수정: 브이월드 「회색(흑백)지도」 서비스(2d/gray)가 종료되어 모든 타일이
+          404 였습니다. 같은 서비스의 「백지도」(2d/white)로 바꾸고 표시 이름을
+          「브이월드 백지도」로 고쳤으며, 이미 저장된 프로젝트의 회색지도 레이어는
+          열 때 백지도로 바꿉니다(내부 이름은 그대로).
+        - 카카오 지도(미리보기 창): 카카오는 공식 JavaScript SDK 만 허용하고 지도 타일을 직접
+          호출하는 것을 금지하며 daumcdn.net 타일 제공은 2026-11-30 에 종료됩니다
+          (https://devtalk.kakao.com/t/api-daumcdn-net/152465). 그래서 이전의 직접 타일
+          방식은 쓰지 않고, 카카오 지도는 QGIS 레이어가 아니라 「미리보기」 창 안에서
+          공식 SDK 로 표시합니다. 카카오 로고·저작권 표시는 SDK 기본 그대로 유지되고, 약관상
+          「레이어로 추가」는 막혀 있습니다. 일반지도·스카이뷰(위성)·하이브리드·지형도·
+          지적편집도를 고를 수 있고, 메인 지도의 중심·축척을 따라가며, 지금 보이는 한 화면의
+          JPG 저장과 범위 KML 복사는 그대로 쓸 수 있습니다. 사용자 본인의 키가 필요합니다:
+          (1) 카카오 개발자 콘솔(https://developers.kakao.com/console/app)에서 앱을 만들고
+          플랫폼 키 > JavaScript 키를 복사, (2) 제품 설정 > 카카오맵 > 「사용 설정」 ON,
+          (3) JavaScript 키의 JavaScript SDK 도메인에 http://localhost:18765 등록(포트까지
+          같아야 함; 플러그인이 127.0.0.1 에서만 열리는 작은 로컬 서버로 지도 페이지를 제공하며,
+          포트는 설정에서 바꿀 수 있고 바꾸면 그 값으로 도메인을 등록; 카카오맵 무료 쿼터는
+          개발자 계정에서 처음 카카오맵을 켠 앱에만 주어지므로, 이미 다른 앱에서 켰다면 그 앱의
+          JavaScript 키에 이 도메인을 추가해 쓰는 편이 유리). 메뉴
+          「웹 > TMS for Korea > 카카오 지도」의 「카카오 JavaScript 키 설정…」에서 키를 넣으면
+          바로 연결 시험을 하고, 「카카오 지도 미리보기 열기」로 지도를 엽니다. 지도는 웹 엔진이
+          있어야 합니다(QGIS 4.x 는 QtWebEngine, QGIS 3.x Windows 는 QtWebKit — 실제 카카오
+          SDK 로 QGIS 3.40·3.44(QtWebKit)와 4.4(QtWebEngine)에서 다섯 종류 모두 그려지는 것을
+          확인); 없는 환경에서는 안내만 표시합니다. 지형도(산지 음영)와 지적편집도(용도지역 등)는
+          SDK 의 오버레이를 일반지도 위에 얹어 보여 주고, 카카오 지도는 레벨 1~14 의 정해진 단계라
+          메인 지도의 축척과 가장 가까운 레벨로 맞춥니다.
+        - API 키 상태 관리(Azure·카카오 공통): 키가 없으면 해당 메뉴 항목이 회색이고 「키 설정…」만
+          활성입니다. 제공사가 키를 거부(카카오 401 키 오류·도메인 미등록, 403 서비스 꺼짐 /
+          Azure 401·403)한 것이 확인되면 항목을 막지 않고 「(키 확인 필요)」 표시와 함께 메시지
+          바(사유별로 세션당 1회, 「키 설정 열기」 버튼)로 알립니다. 네트워크 실패·시간 초과·
+          429·5xx 는 상태를 바꾸지 않고 화면에만 표시합니다. 키를 저장하면 즉시 연결 시험을
+          하고 결과를 한국어로 보여 주며(실패해도 키는 저장됨), QGIS 시작 때는 검증하지 않고
+          처음 쓸 때 검증합니다. 빈 값으로 저장하면 키가 지워집니다. Azure 레이어는 순수 XYZ
+          레이어라서 QGIS 네트워크 응답(atlas.microsoft.com 401/403)으로 상태를 바꿉니다.
+        - 카카오 지도는 「미리보기 전용」입니다(약관상 QGIS 레이어로는 추가할 수 없고 미리보기
+          창에서만 볼 수 있습니다). 이를 「카카오 지도 미리보기 열기」 툴팁·메뉴 상태 표시줄 팁,
+          카카오 키 설정 대화상자, 미리보기 창에서 카카오 지도를 고를 때 지도 위쪽 안내 줄
+          「카카오 지도: 미리보기 전용(레이어 추가 불가)」으로 항상 알립니다.
+        - 서비스 범위 안내: 카카오 지도는 국내 지역만 제공하므로, 미리보기에서 카카오를 보는 중
+          본 지도의 중심이 국내 범위(경도 124~132°, 위도 33~38.7° 의 단순 사각형으로 독도·마라도·
+          백령도를 포함) 밖이면 안내 줄에 「카카오 지도는 국내 지역만 제공됩니다」를 덧붙이고
+          (지적편집도는 「지적편집도는 국내 용도지역만 표시됩니다」도 함께), 국내로 돌아오면
+          사라집니다. 안내는 지도 위쪽의 작은 줄에만 표시되어 지도를 가리지 않습니다.
+        - 키 지우기(Azure·카카오 공통): 키 설정 대화상자에 「키 지우기」 버튼을 넣었습니다. 키가
+          저장돼 있을 때만 활성이고, 누르면 「저장된 키를 지울까요? 지우면 ○○ 지도를 쓸 수
+          없습니다」를 묻습니다. 확인하면 키와 상태 값을 모두 지워 미설정이 되고(메뉴의 레이어·미리보기
+          항목은 즉시 회색, 「키 설정…」만 활성), 열려 있던 카카오 미리보기는 다른 지도로 바뀌며
+          임시 서버가 내려가 포트가 해제됩니다. 취소하면 아무것도 바뀌지 않습니다. 빈칸 저장으로
+          지우는 기존 방법도 그대로 쓸 수 있습니다. Azure 키 설정도 단순 입력 창에서 이 버튼이
+          있는 대화상자로 바뀌었습니다.
+        - 수정: 메뉴 아이콘, 정보 창 로고, OpenStreetMap·Azure 지도 서브메뉴 아이콘이
+          보이지 않던 리소스 경로를 바로잡았고, 옛 플러그인 레이어를 새 형식으로
+          바꿀 때 나던 오류(setVisible)를 고쳤습니다.
+        - English: Now supports QGIS 3.40 LTR (minimum) and 3.44 LTR as well as
+          QGIS 4.x (Qt6, primary: 4.4 LTR). If you are updating from 3.0.5: the
+          old QtWebKit-based layers that no longer worked (Kakao, NGII, Mango)
+          were dropped; layers are now XYZ tiles (VWorld, Naver v5,
+          OpenStreetMap, Azure Maps). Also fixed the missing menu icon,
+          About-dialog logo and OpenStreetMap/Azure submenu icons (wrong
+          resource paths) and an AttributeError (setVisible) when converting
+          legacy layers. The "Preview" window (3.0.5 "OpenLayers Overview") is
+          provided again, re-implemented with a native QGIS map canvas (no
+          QtWebKit), identical on QGIS 3.40/3.44 and 4.x; it is closed by
+          default. Fixed: the plugin layer type was registered in a private
+          registry instead of the application-wide one, so projects saved
+          by 3.0.5 could not be re-opened; Naver layers in such projects are
+          now converted to XYZ layers on load, and Kakao layers are kept (they
+          cannot be opened as QGIS layers under Kakao's terms) with a message
+          bar notice pointing to Web > TMS for Korea > Kakao Maps > Open Kakao
+          Maps preview (your own JavaScript key required). Fixed: the VWorld
+          "gray" service (2d/gray) is gone (HTTP 404 for every tile); the layer
+          now uses the live "white" style and is renamed accordingly, saved
+          projects are migrated on load. Kakao Maps (preview window): Kakao only allows
+          its official JavaScript SDK (no direct tile calls; daumcdn.net tile
+          delivery ends on 2026-11-30, see https://devtalk.kakao.com/t/api-daumcdn-net/152465),
+          so Kakao is not a QGIS layer: it is shown inside the Preview window by
+          the SDK with Kakao's logo and copyright untouched, "Add map" is disabled
+          there (terms of use), while saving the current view as JPG and copying
+          the extent as KML still work. Map types: roadmap, skyview (satellite),
+          hybrid, terrain, cadastral overlay; it follows the centre and scale of
+          the main map. You need your own Kakao JavaScript key: create an app in
+          the Kakao Developers console, copy Platform keys > JavaScript key, switch
+          Product settings > Kakao Map > Activation ON, and register the web domain
+          http://localhost:18765 for the key (the plugin serves the map page from a
+          small local server bound to 127.0.0.1 only; the port can be changed in
+          the key dialog and the domain must match it exactly, port included).
+          The free Kakao Map quota is only granted to the app for which Kakao Map
+          was switched on first in the developer account, so if it is already on
+          for another app, add the domain to that app's JavaScript key instead.
+          A web engine is required (QtWebEngine on QGIS 4.x, QtWebKit on QGIS 3.x
+          for Windows); all five map types were rendered with the real Kakao SDK
+          on QGIS 3.40 and 3.44 (QtWebKit) and 4.4 (QtWebEngine). Terrain and the
+          cadastral overlay are SDK overlays drawn over the roadmap map; Kakao has
+          fixed levels 1-14, so the nearest level to the main map scale is used.
+          Without a web engine a notice is shown. API key states (Azure and Kakao): no key = menu entries
+          greyed out; a key that the provider rejects (Kakao 401 bad key / domain not
+          registered, 403 service off; Azure 401/403) is marked "(키 확인 필요)" and
+          announced once per reason per session in the message bar, but never
+          blocked; network failures, timeouts, 429 and 5xx leave the state alone.
+          Saving a key runs a connection test at once (the key is kept even if it
+          fails); nothing is verified at QGIS start. Kakao is preview-only: the
+          menu tooltip, the key dialog and a standing line above the map in the
+          Preview window say so ("not addable as a QGIS layer because of the
+          terms of use"); when the centre of the main map is outside Korea
+          (simple box 124-132 E, 33-38.7 N, including Dokdo, Marado and
+          Baengnyeongdo) the line adds that Kakao Maps covers Korea only (for the
+          cadastral overlay also that it draws domestic zoning only) and removes
+          it when you come back. Both key dialogs (Azure and Kakao) now have a
+          "키 지우기" (clear key) button, enabled only while a key is stored: after
+          a confirmation it removes the key and its status values, greys the menu
+          entries, switches an open Kakao preview to another map and frees the
+          local port; cancelling changes nothing, saving an empty field still
+          deletes the key.
     4.1.5
         - 공식 저장소 보안 검사 대응: 개발용 업로드 스크립트(plugin_upload.py)와
           Windows 배치 파일(.bat 2개)을 패키지에서 제거 (플러그인 동작과 무관).
