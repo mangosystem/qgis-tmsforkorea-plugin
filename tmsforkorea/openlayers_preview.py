@@ -31,6 +31,7 @@ Fixes compared with 3.0.5:
 """
 import json
 import os
+from html import escape as html_escape
 
 from qgis.PyQt.QtCore import Qt, QSize, QTimer
 from qgis.PyQt.QtGui import QColor, QIcon
@@ -138,6 +139,18 @@ class PreviewWidget(QWidget):
         self.lbStatus.setWordWrap(True)      # key / network messages are long
         self.lbStatus.setVisible(False)
 
+        # Standing hints for Kakao (preview only / outside the service area).
+        # A label of its own above the map, never drawn over it, so it does
+        # not disturb the transient messages of lbStatus.
+        self.lbNotice = QLabel("")
+        self.lbNotice.setWordWrap(True)
+        self.lbNotice.setTextFormat(Qt.TextFormat.RichText)
+        f = self.lbNotice.font()
+        if f.pointSizeF() > 8:
+            f.setPointSizeF(f.pointSizeF() - 1)
+        self.lbNotice.setFont(f)
+        self.lbNotice.setVisible(False)
+
         self.canvas = QgsMapCanvas(self)
         self.canvas.setCanvasColor(QColor(255, 255, 255))
         self.canvas.setMinimumSize(QSize(200, 200))
@@ -164,6 +177,7 @@ class PreviewWidget(QWidget):
         lay = QVBoxLayout(self)
         lay.addLayout(top)
         lay.addWidget(self.lbStatus)
+        lay.addWidget(self.lbNotice)
         lay.addWidget(self.canvas, 1)
         self.kakaoHost = QWidget(self)         # holds the web view while Kakao is shown
         self.kakaoHost.setMinimumSize(QSize(200, 200))
@@ -323,6 +337,7 @@ class PreviewWidget(QWidget):
             self.canvas.setLayers([])
             self._layers = []
             self._setStatus("")
+            self._updateNotice()
 
     def isPreviewEnabled(self):
         return self._enabled
@@ -361,6 +376,7 @@ class PreviewWidget(QWidget):
         lt = self._types[index] if 0 <= index < len(self._types) else None
         self._layers = []
         self.canvas.setLayers([])
+        self._updateNotice(lt)
         if getattr(lt, "isKakao", False):
             self._loadKakao(lt)
             return
@@ -399,6 +415,36 @@ class PreviewWidget(QWidget):
     def _setStatus(self, text):
         self.lbStatus.setText(text)
         self.lbStatus.setVisible(bool(text))
+
+    def noticeLines(self):
+        """The hints currently shown above the map (list of plain strings)."""
+        return list(getattr(self, "_noticeLines", []))
+
+    def _updateNotice(self, lt=None):
+        """Kakao hints.  Line 1 (always while a Kakao map is selected): preview
+        only.  Line 2 (only while the MAIN map's centre is outside the
+        domestic bounding box): Kakao covers Korea only -- plus, for the
+        cadastral/zoning overlay, that it draws domestic zoning only."""
+        lt = lt if lt is not None else self.currentLayerType()
+        lines = []
+        if self._enabled and getattr(lt, "isKakao", False):
+            lines.append(kakao_map.PREVIEW_ONLY_NOTICE)
+            lat, lng, _level = self._canvasView()
+            if not kakao_map.inKorea(lat, lng):
+                far = kakao_map.OUT_OF_RANGE_NOTICE
+                if getattr(lt, "kind", "") == "district":
+                    far += " · " + kakao_map.DISTRICT_NOTICE
+                lines.append(far)
+        self._noticeLines = lines
+        if not lines:
+            self.lbNotice.clear()
+            self.lbNotice.setVisible(False)
+            return
+        html = ['<span style="color:#6b6b6b">%s</span>' % html_escape(lines[0])]
+        if len(lines) > 1:
+            html.append('<span style="color:#b45f06">%s</span>' % html_escape(lines[1]))
+        self.lbNotice.setText("<br>".join(html))
+        self.lbNotice.setVisible(True)
 
     def _hasContent(self):
         return bool(self._layers) or self._kakaoActive
@@ -543,6 +589,7 @@ class PreviewWidget(QWidget):
     def _syncFromMain(self):
         if not self._enabled:
             return
+        self._updateNotice()
         if self._kakaoActive:
             if self._kakaoStarted and self._kakaoView is not None:
                 lat, lng, level = self._canvasView()

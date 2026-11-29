@@ -72,6 +72,32 @@ def kakaoTypes():
     return [KakaoMapType(k, n) for k, n in KAKAO_KINDS]
 
 
+# ----------------------------------------------------- user notices (Korean)
+# Kakao Maps is a domestic service and may only be shown in the preview window.
+PREVIEW_ONLY_TIP = "약관상 QGIS 레이어로는 추가할 수 없고 미리보기 창에서만 볼 수 있습니다"
+PREVIEW_ONLY_NOTICE = "카카오 지도: 미리보기 전용(레이어 추가 불가)"
+OUT_OF_RANGE_NOTICE = "카카오 지도는 국내 지역만 제공됩니다"
+DISTRICT_NOTICE = "지적편집도는 국내 용도지역만 표시됩니다"
+
+# "Domestic" test for the notice: one plain WGS84 bounding box, no polygons.
+# Extreme points of the national territory (all must be inside, with margin):
+#   west  : 격렬비열도 (124.6 E) / 백령도 (124.6 E)        -> west  124.0
+#   east  : 독도 (131.87 E, 37.24 N)                          -> east  132.0
+#   south : 마라도 (33.11 N)                                  -> south  33.0
+#   north : 군사분계선 동단 (고성, 38.6 N)                    -> north  38.7
+# (이어도 32.1 N is a research station outside the territory and is left out.)
+# The box is generous on purpose -- it also covers the sea around Korea and,
+# in the corners, a little of Japan (쓰시마) and the north; it is only used to
+# decide whether to *show a hint*, so a false "domestic" is harmless while a
+# false "not domestic" over a real Korean place would be wrong.
+KOREA_BBOX = (124.0, 33.0, 132.0, 38.7)         # west, south, east, north (WGS84)
+
+
+def inKorea(lat, lng):
+    w, s, e, n = KOREA_BBOX
+    return s <= lat <= n and w <= lng <= e
+
+
 # ------------------------------------------------------------ page + JS
 PAGE = u"""<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>TMS for Korea - Kakao</title>
