@@ -59,6 +59,7 @@ from .weblayers.azure_maps import (OlAzureRoadLayer,
                                    AZURE_MAPS_SIGNUP_URL)
 
 from . import network_hooks
+from .openlayers_preview import TmsPreview
 
 import os.path
 import time
@@ -96,6 +97,8 @@ class OpenlayersPlugin:
         # Azure Maps layer types tracked separately so we can toggle their
         # menu actions enabled/disabled when the subscription key changes.
         self._azureLayerTypes = []
+        # Preview (미리보기) dock; built in initGui once layer types exist.
+        self._preview = None
 
     def _getAboutDialog(self):
         if self.dlgAbout is None:
@@ -257,6 +260,13 @@ class OpenlayersPlugin:
         #self._olLayerTypeRegistry.register(OlMangoHiDPIMapLayer())
         #self._olLayerTypeRegistry.register(OlMangoHiDPIMapGrayLayer())
 
+        # Preview dock (3.0.5 "OpenLayers Overview" re-implemented without
+        # QtWebKit).  Its menu action is the dock's own toggleViewAction(), so
+        # closing the dock with its X button also clears the menu check mark.
+        # The dock starts closed, like 3.0.5.
+        self._preview = TmsPreview(self.iface, self._olLayerTypeRegistry)
+        self._olMenu.insertAction(self._actionAbout, self._preview.toggleAction())
+
         for group in self._olLayerTypeRegistry.groups():
             groupMenu = group.menu()
             for layer in self._olLayerTypeRegistry.groupLayerTypes(group):
@@ -306,6 +316,11 @@ class OpenlayersPlugin:
 
     def unload(self):
         self.iface.webMenu().removeAction(self._olMenu.menuAction())
+
+        # Remove the preview dock and the cross marker on the main canvas.
+        if self._preview is not None:
+            self._preview.unload()
+            self._preview = None
 
         # Unregister plugin layer type
         self.pluginLayerRegistry.removePluginLayerType(
