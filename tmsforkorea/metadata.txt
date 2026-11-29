@@ -63,11 +63,16 @@ changelog=
           플랫폼 키 > JavaScript 키를 복사, (2) 제품 설정 > 카카오맵 > 「사용 설정」 ON,
           (3) JavaScript 키의 JavaScript SDK 도메인에 http://localhost:18765 등록(포트까지
           같아야 함; 플러그인이 127.0.0.1 에서만 열리는 작은 로컬 서버로 지도 페이지를 제공하며,
-          포트는 설정에서 바꿀 수 있고 바꾸면 그 값으로 도메인을 등록). 메뉴
+          포트는 설정에서 바꿀 수 있고 바꾸면 그 값으로 도메인을 등록; 카카오맵 무료 쿼터는
+          개발자 계정에서 처음 카카오맵을 켠 앱에만 주어지므로, 이미 다른 앱에서 켰다면 그 앱의
+          JavaScript 키에 이 도메인을 추가해 쓰는 편이 유리). 메뉴
           「웹 > TMS for Korea > 카카오 지도」의 「카카오 JavaScript 키 설정…」에서 키를 넣으면
           바로 연결 시험을 하고, 「카카오 지도 미리보기 열기」로 지도를 엽니다. 지도는 웹 엔진이
-          있어야 합니다(QGIS 4.x 는 QtWebEngine, QGIS 3.x Windows 는 QtWebKit); 없는 환경에서는
-          안내만 표시합니다.
+          있어야 합니다(QGIS 4.x 는 QtWebEngine, QGIS 3.x Windows 는 QtWebKit — 실제 카카오
+          SDK 로 QGIS 3.40·3.44(QtWebKit)와 4.4(QtWebEngine)에서 다섯 종류 모두 그려지는 것을
+          확인); 없는 환경에서는 안내만 표시합니다. 지형도(산지 음영)와 지적편집도(용도지역 등)는
+          SDK 의 오버레이를 일반지도 위에 얹어 보여 주고, 카카오 지도는 레벨 1~14 의 정해진 단계라
+          메인 지도의 축척과 가장 가까운 레벨로 맞춥니다.
         - API 키 상태 관리(Azure·카카오 공통): 키가 없으면 해당 메뉴 항목이 회색이고 「키 설정…」만
           활성입니다. 제공사가 키를 거부(카카오 401 키 오류·도메인 미등록, 403 서비스 꺼짐 /
           Azure 401·403)한 것이 확인되면 항목을 막지 않고 「(키 확인 필요)」 표시와 함께 메시지
@@ -109,9 +114,16 @@ changelog=
           Product settings > Kakao Map > Activation ON, and register the web domain
           http://localhost:18765 for the key (the plugin serves the map page from a
           small local server bound to 127.0.0.1 only; the port can be changed in
-          the key dialog and the domain must match it). A web engine is required
-          (QtWebEngine on QGIS 4.x, QtWebKit on QGIS 3.x for Windows); without one
-          a notice is shown. API key states (Azure and Kakao): no key = menu entries
+          the key dialog and the domain must match it exactly, port included).
+          The free Kakao Map quota is only granted to the app for which Kakao Map
+          was switched on first in the developer account, so if it is already on
+          for another app, add the domain to that app's JavaScript key instead.
+          A web engine is required (QtWebEngine on QGIS 4.x, QtWebKit on QGIS 3.x
+          for Windows); all five map types were rendered with the real Kakao SDK
+          on QGIS 3.40 and 3.44 (QtWebKit) and 4.4 (QtWebEngine). Terrain and the
+          cadastral overlay are SDK overlays drawn over the roadmap map; Kakao has
+          fixed levels 1-14, so the nearest level to the main map scale is used.
+          Without a web engine a notice is shown. API key states (Azure and Kakao): no key = menu entries
           greyed out; a key that the provider rejects (Kakao 401 bad key / domain not
           registered, 403 service off; Azure 401/403) is marked "(키 확인 필요)" and
           announced once per reason per session in the message bar, but never

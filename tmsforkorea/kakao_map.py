@@ -229,18 +229,49 @@ def detectEngine():
     reasons = []
     try:
         from qgis.PyQt.QtWebEngineWidgets import QWebEngineView
-        _ENGINE = ("webengine", {"view": QWebEngineView})
+        try:                           # QWebEnginePage: Qt6 = QtWebEngineCore, Qt5 = Widgets
+            from qgis.PyQt.QtWebEngineCore import QWebEnginePage
+        except ImportError:
+            from qgis.PyQt.QtWebEngineWidgets import QWebEnginePage
+        _ENGINE = ("webengine", {"view": QWebEngineView, "page": QWebEnginePage})
         return _ENGINE
     except Exception as exc:                     # ImportError or Qt's own refusal
         reasons.append("QtWebEngine: %s" % str(exc)[:120])
     try:
-        from qgis.PyQt.QtWebKitWidgets import QWebView
-        _ENGINE = ("webkit", {"view": QWebView})
+        from qgis.PyQt.QtWebKitWidgets import QWebPage, QWebView
+        _ENGINE = ("webkit", {"view": QWebView, "page": QWebPage})
         return _ENGINE
     except Exception as exc:
         reasons.append("QtWebKit: %s" % str(exc)[:120])
     _ENGINE = (None, "; ".join(reasons))
     return _ENGINE
+
+
+def _consolePageClass(base, webengine):
+    """*base* with the page's JavaScript console routed to the QGIS log (the
+    JavaScript key is masked), so a failing SDK can be diagnosed."""
+    def note(owner, text, line, source):
+        text = owner._mask(str(text))
+        owner.console.append("%s [%s:%s]" % (text, os.path.basename(str(source)), line))
+        del owner.console[:-30]
+        QgsMessageLog.logMessage("kakao page: %s" % text[:300], LOG_TAG,
+                                 Qgis.MessageLevel.Info)
+
+    if webengine:
+        class Page(base):
+            def javaScriptConsoleMessage(self, level, message, line, source):
+                note(self, message, line, source)
+    else:
+        class Page(base):
+            def javaScriptConsoleMessage(self, message, line, source):
+                note(self, message, line, source)
+
+    def mask(self, text):
+        key = api_keys.getKey(api_keys.KAKAO)
+        return text.replace(key, "****") if key else text
+    Page._mask = mask
+    Page.console = None
+    return Page
 
 
 class KakaoWebView(QWidget):
@@ -254,6 +285,13 @@ class KakaoWebView(QWidget):
             raise RuntimeError(info)
         self.engine = name
         self._view = info["view"](self)
+        self.console = []                  # last JavaScript console messages (key masked)
+        try:
+            page = _consolePageClass(info["page"], name == "webengine")(self._view)
+            page.console = self.console
+            self._view.setPage(page)
+        except Exception as exc:           # diagnostics only, never fatal
+            QgsMessageLog.logMessage("console hook: %s" % exc, LOG_TAG, Qgis.MessageLevel.Info)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(self._view)
