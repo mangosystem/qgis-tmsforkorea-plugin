@@ -231,35 +231,37 @@ class OpenlayersPlugin:
         """Seam for tests: show a dialog modally; True when accepted."""
         return bool(dlg.exec())
 
+    def _afterKeyRemoved(self, provider):
+        """Common tail of "key cleared" and "saved with an empty field"."""
+        self._authAnnounced = {t for t in self._authAnnounced if t[0] != provider}
+        if provider == api_keys.KAKAO and self._kakao is not None:
+            self._kakao.stopServer()          # frees the port; an open Kakao map was
+                                              # already switched away by the preview
+        self.iface.messageBar().pushMessage(
+            "TMS for Korea", "%s가 삭제되었습니다." % api_keys.LABEL[provider],
+            level=Qgis.MessageLevel.Info, duration=4)
+
+    def _clearKey(self, provider):
+        """"키 지우기": remove the key and its status values; menus and the
+        preview follow through the key-state signal."""
+        if provider == api_keys.KAKAO and self._kakao is not None:
+            self._kakao.forgetVerification()
+        api_keys.clearKey(provider)
+        self._afterKeyRemoved(provider)
+
     def _configureAzureMapsKey(self):
-        # Simple modal text prompt; equivalent UX to other QGIS plugins that
-        # require an API key (no custom QDialog needed for a single field).
-        currentKey = getAzureMapsKey()
-        prompt = (
-            "Azure Maps 구독 키(subscription key)를 입력하세요.\n"
-            "무료 S0 등급 가입:\n"
-            "  " + AZURE_MAPS_SIGNUP_URL + "\n\n"
-            "비워두고 확인을 누르면 저장된 키가 삭제됩니다."
-        )
-        key, ok = QInputDialog.getText(
-            self.iface.mainWindow(),
-            "Azure 지도 — 구독 키 설정",
-            prompt,
-            QLineEdit.EchoMode.Normal,
-            currentKey,
-        )
-        if not ok:
+        dlg = key_dialogs.AzureKeyDialog(self.iface.mainWindow(), getAzureMapsKey())
+        self._lastAzureDialog = dlg
+        if not self._runDialog(dlg):
             return
-        key = key.strip()
+        if dlg.clearRequested:
+            self._clearKey(api_keys.AZURE)
+            return
+        key = dlg.keyText()
         setAzureMapsKey(key)             # emits the status change -> menus refresh
         self._authAnnounced = {t for t in self._authAnnounced if t[0] != api_keys.AZURE}
         if not key:
-            self.iface.messageBar().pushMessage(
-                "TMS for Korea",
-                "Azure 구독 키가 삭제되었습니다.",
-                level=Qgis.MessageLevel.Info,
-                duration=4,
-            )
+            self._afterKeyRemoved(api_keys.AZURE)
             return
         # connection test: one tile.  A failed test still keeps the key.
         if self._azureWatch is not None:
@@ -288,6 +290,9 @@ class OpenlayersPlugin:
         self._lastKakaoDialog = dlg
         if not self._runDialog(dlg):
             return
+        if dlg.clearRequested:
+            self._clearKey(api_keys.KAKAO)
+            return
         key, port = dlg.keyText(), dlg.port()
         if port != self._kakao.port():
             self._kakao.setPort(port)
@@ -296,10 +301,7 @@ class OpenlayersPlugin:
         api_keys.setKey(api_keys.KAKAO, key)
         self._authAnnounced = {t for t in self._authAnnounced if t[0] != api_keys.KAKAO}
         if not key:
-            self._kakao.stopServer()
-            self.iface.messageBar().pushMessage(
-                "TMS for Korea", "카카오 JavaScript 키가 삭제되었습니다.",
-                level=Qgis.MessageLevel.Info, duration=4)
+            self._afterKeyRemoved(api_keys.KAKAO)
             return
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:

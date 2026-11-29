@@ -34,6 +34,8 @@ _KEY_SETTING = {
     KAKAO: "Plugin-OpenLayers/kakao_js_key",
 }
 LABEL = {AZURE: "Azure 구독 키", KAKAO: "카카오 JavaScript 키"}
+# name of the map service as used in the "clear key" confirmation
+SERVICE_NAME = {AZURE: "Azure 지도", KAKAO: "카카오 지도"}
 
 
 class _Notifier(QObject):
@@ -71,14 +73,22 @@ def setKey(provider, key):
     """
     key = (key or "").strip()
     s = QSettings()
-    s.setValue(_KEY_SETTING[provider], key)
+    if key:
+        s.setValue(_KEY_SETTING[provider], key)
+    else:
+        s.remove(_KEY_SETTING[provider])         # nothing stored at all
     for suffix in ("status", "checked_at", "reason"):
         s.remove(_base(provider) + suffix)
     _emit(provider)
 
 
 def clearKey(provider):
+    """Remove the key and its status/checked_at/reason (state becomes UNSET)."""
     setKey(provider, "")
+
+
+def hasKey(provider):
+    return bool(getKey(provider))
 
 
 def getStatus(provider):

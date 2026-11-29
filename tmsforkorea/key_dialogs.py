@@ -11,14 +11,58 @@ from qgis.PyQt.QtWidgets import (QApplication, QDialog, QDialogButtonBox,
 from . import api_keys, kakao_map, key_check
 
 KAKAO_CONSOLE_URL = "https://developers.kakao.com/console/app"
+AZURE_SIGNUP_URL = "https://azure.microsoft.com/products/azure-maps"
 
 
 def origin(port):
     return "http://localhost:%d" % port
 
 
-class KakaoKeyDialog(QDialog):
+def clearConfirmText(provider):
+    return "저장된 키를 지울까요? 지우면 %s를 쓸 수 없습니다." % api_keys.SERVICE_NAME[provider]
+
+
+class _KeyDialog(QDialog):
+    """Common part of the key dialogs: a "키 지우기" button.
+
+    The button is enabled only while a key is stored.  Pressing it asks for
+    confirmation; on "yes" the dialog closes as accepted with
+    ``clearRequested`` set and the caller removes the key.  On "no" nothing
+    changes and the dialog stays open.
+    """
+    provider = None
+
+    def _initClear(self, storedKey, buttons):
+        self.clearRequested = False
+        self.btnClear = QPushButton("키 지우기")
+        self.btnClear.setEnabled(bool((storedKey or "").strip()))
+        self.btnClear.setToolTip("저장된 키를 삭제합니다." if self.btnClear.isEnabled()
+                                 else "저장된 키가 없습니다.")
+        buttons.addButton(self.btnClear, QDialogButtonBox.ButtonRole.ActionRole)
+        self.btnClear.clicked.connect(self._clearClicked)
+
+    def clearConfirmBox(self):
+        box = QMessageBox(QMessageBox.Icon.Question, "키 지우기",
+                          clearConfirmText(self.provider),
+                          QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, self)
+        box.button(QMessageBox.StandardButton.Yes).setText("키 지우기")
+        box.button(QMessageBox.StandardButton.No).setText("취소")
+        box.setDefaultButton(QMessageBox.StandardButton.No)
+        return box
+
+    def _execBox(self, box):
+        """Seam for tests: run the confirmation; True when confirmed."""
+        return box.exec() == QMessageBox.StandardButton.Yes
+
+    def _clearClicked(self, *args):
+        if self._execBox(self.clearConfirmBox()):
+            self.clearRequested = True
+            self.accept()
+
+
+class KakaoKeyDialog(_KeyDialog):
     """JavaScript key + local port.  Empty key and OK = delete the key."""
+    provider = api_keys.KAKAO
 
     def __init__(self, parent, key, port):
         QDialog.__init__(self, parent)
@@ -51,6 +95,7 @@ class KakaoKeyDialog(QDialog):
         form.addRow("등록할 도메인", self.lbDomain)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
                                    | QDialogButtonBox.StandardButton.Cancel)
+        self._initClear(key, buttons)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         lay = QVBoxLayout(self)
@@ -71,6 +116,38 @@ class KakaoKeyDialog(QDialog):
 
     def port(self):
         return self.spPort.value()
+
+
+class AzureKeyDialog(_KeyDialog):
+    """Azure Maps subscription key.  Empty key and OK = delete the key."""
+    provider = api_keys.AZURE
+
+    def __init__(self, parent, key):
+        QDialog.__init__(self, parent)
+        self.setWindowTitle("Azure 지도 — 구독 키 설정")
+        info = QLabel(
+            "Azure Maps 구독 키(subscription key)를 입력하세요.<br>"
+            "무료 S0 등급 가입: <a href=\"%s\">%s</a><br><br>"
+            "비워두고 확인을 누르면 저장된 키가 삭제됩니다." % (AZURE_SIGNUP_URL, AZURE_SIGNUP_URL))
+        info.setWordWrap(True)
+        info.setOpenExternalLinks(True)
+        self.edKey = QLineEdit(key)
+        self.edKey.setPlaceholderText("구독 키")
+        form = QFormLayout()
+        form.addRow("구독 키", self.edKey)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
+                                   | QDialogButtonBox.StandardButton.Cancel)
+        self._initClear(key, buttons)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        lay = QVBoxLayout(self)
+        lay.addWidget(info)
+        lay.addLayout(form)
+        lay.addWidget(buttons)
+        self.setMinimumWidth(440)
+
+    def keyText(self):
+        return self.edKey.text().strip()
 
 
 def resultBox(parent, title, text, copyValue=None):
