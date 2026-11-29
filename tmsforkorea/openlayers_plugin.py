@@ -208,12 +208,12 @@ class OpenlayersPlugin:
         self._actionAzureKey = QAction("Azure 구독 키 설정…", self.iface.mainWindow())
         self._actionAzureKey.triggered.connect(self._configureAzureMapsKey)
 
-        # Kakao Maps - upstream policy block since 2025-10-20.
-        # The CDN (*.daumcdn.net) rejects direct tile access regardless of
-        # any API key; restoration requires embedding Kakao's JavaScript
-        # SDK via QtWebEngine, which is a separate phase. Until then a
-        # disabled placeholder submenu surfaces the situation in the UI
-        # so users discover it without reading the README.
+        # Kakao Maps - direct tile calls are not allowed (official notice:
+        # https://devtalk.kakao.com/t/api-daumcdn-net/152465): Kakao permits
+        # only its own JavaScript SDK, and daumcdn.net tile delivery ends on
+        # 2026-11-30.  Until an SDK based layer exists a disabled placeholder
+        # submenu surfaces the situation in the UI so users discover it
+        # without reading the README.
         # self._olLayerTypeRegistry.register(OlDaumStreetLayer())
         # self._olLayerTypeRegistry.register(OlDaumHybridLayer())
         # self._olLayerTypeRegistry.register(OlDaumSatelliteLayer())
@@ -291,15 +291,15 @@ class OpenlayersPlugin:
         self._kakaoPlaceholderMenu = QMenu("카카오 지도")
         self._kakaoPlaceholderMenu.setIcon(QIcon(":/plugins/tmsforkorea/openlayers.png"))
         self._kakaoInfoAction = QAction(
-            "사용 불가 — 카카오 정책 차단 (2025-10-20)",
+            "사용 불가 — 카카오 타일 직접 호출 불허",
             self.iface.mainWindow(),
         )
         self._kakaoInfoAction.setEnabled(False)
         self._kakaoInfoAction.setToolTip(
-            "2025-10-20부터 카카오가 타일 직접 접근을 차단했습니다.\n"
-            "복원하려면 QtWebEngine + 공식 카카오맵 JS SDK 임베드가\n"
-            "필요하며, 별도 phase로 추후 진행 예정입니다.\n"
-            "자세한 내용은 MIGRATION.md를 참고하세요."
+            "카카오는 공식 SDK 외의 방법으로 지도 타일을 직접 호출하는 것을\n"
+            "허용하지 않으며, daumcdn.net 제공은 2026-11-30 에 종료됩니다.\n"
+            "(출처: https://devtalk.kakao.com/t/api-daumcdn-net/152465)\n"
+            "공식 JavaScript SDK 방식은 추후 제공 여부를 검토 중입니다."
         )
         self._kakaoPlaceholderMenu.addAction(self._kakaoInfoAction)
         self._kakaoPlaceholderMenu.setEnabled(False)

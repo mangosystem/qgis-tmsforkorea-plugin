@@ -14,11 +14,11 @@ TMS for Korea
 > - **v4.1.6**: QGIS 3.40 이상 지원(`qgisMinimumVersion=3.40`,
 >   `qgisMaximumVersion=4.99`). 메뉴·정보 창·서브메뉴 아이콘 경로와 옛 레이어
 >   변환 오류(`setVisible`) 수정. 3.0.5 에서 올리는 경우 옛 QtWebKit 방식
->   레이어(카카오·NGII 등)는 빠졌습니다. 3.0.5 의 「미리보기」 창(OpenLayers
->   Overview)도 QtWebKit 기반이라 이번 버전에서는 제공되지 않습니다(Qt6 에는
->   QtWebKit 이 없음). 미리보기가 꼭 필요하면 3.0.5 를 계속 사용하시고, 의견은
->   [원 저장소 이슈 #14](https://github.com/mangosystem/qgis-tmsforkorea-plugin/issues/14)
->   로 남겨 주세요.
+>   레이어(카카오·NGII 등)는 빠졌습니다. 3.0.5 의 「미리보기」 창은 QtWebKit
+>   없이 새로 만들어 다시 제공합니다(`웹 > TMS for Korea > 미리보기`, 기본 닫힘).
+>   3.0.5 로 저장한 프로젝트를 열 수 있도록 플러그인 레이어 등록 버그를 고쳤고
+>   (네이버 레이어는 XYZ 로 자동 변환, 카카오 레이어는 알림), 서비스가 끝난
+>   브이월드 회색지도는 「백지도」로 교체했습니다.
 > - **v4.1.1**: 네이버 타일 미표시 버그 수정 — 네이버 CDN이 QGIS 기본
 >   `User-Agent` 문자열을 차단하던 문제를 우회.
 > - **v4.1.2**: 핫픽스 — Azure 키 설정 다이얼로그에서 `QLineEdit.Normal`
@@ -53,7 +53,7 @@ Azure 지도 사용법
 ------------------------------
 | 지도 | 상태 | 사유 |
 |---|---|---|
-| 카카오(다음) 지도 | **사용 불가** (UI에 비활성 메뉴로 표시) | 카카오가 2025-10-20부터 타일 직접 접근을 차단. App Key + 공식 JS SDK만 허용. 복원하려면 QtWebEngine + JS SDK 임베드가 필요하며, 별도 phase로 추후 진행 예정 |
+| 카카오(다음) 지도 | **사용 불가** (UI에 비활성 메뉴로 표시) | 카카오는 공식 SDK 외의 방법으로 지도 타일을 직접 호출하는 것을 허용하지 않으며, daumcdn.net 제공은 2026-11-30 에 종료됩니다([공식 공지](https://devtalk.kakao.com/t/api-daumcdn-net/152465)). 공식 JavaScript SDK 방식은 추후 제공 여부를 검토 중 |
 | Google 지도 | 범위 외 | Google Maps Tile API는 session-token + 결제 등록이 강제되어 정적 XYZ URI 방식과 호환 불가. 비공식 `mt0-mt3` 엔드포인트는 ToS 위반 |
 | Bing 지도 | Azure 지도로 대체됨 | Microsoft가 Bing Maps for Enterprise 신규 키 발급을 2024-06-30 종료. 후속 Azure Maps로 v4.1.0부터 통합 |
 | NGII (국토지리정보원) | 연기 | 비표준 EPSG:5179 타일 스킴 사용. GDAL TMS minidriver의 역방향 zoom 미지원이 블로커. 향후 phase에서 재시도 |
@@ -96,10 +96,12 @@ services (VWorld, Naver, OpenStreetMap, Azure Maps) inside the QGIS layer
 panel. It is the rewritten successor of the legacy tmsforkorea plugin and
 runs on QGIS 3.40 LTR or later (Qt5) as well as QGIS 4.x (Qt6); the
 WebKit-based renderer was replaced with native XYZ tile providers. The
-3.0.5 "Preview" (OpenLayers Overview) window was QtWebKit-based and is not
-provided in 4.x; use 3.0.5 if you need it, and see upstream issue #14.
+3.0.5 "Preview" (OpenLayers Overview) window was QtWebKit-based; it is
+re-implemented without QtWebKit and provided again (Web > TMS for Korea >
+Preview, closed by default).
 
 Azure Maps is the only group that requires a user-supplied subscription
 key (free S0 tier available). Kakao Maps is rendered as a disabled
-placeholder because Kakao blocks direct tile access since 2025-10-20.
+placeholder: Kakao does not allow calling map tiles directly outside its
+official SDK and ends daumcdn.net tile delivery on 2026-11-30.
 See [MIGRATION.md](MIGRATION.md) for the full porting record.
