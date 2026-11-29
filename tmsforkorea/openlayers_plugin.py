@@ -23,9 +23,9 @@ modified             : 2018-11-23 by Minpa Lee, mapplus at gmail.com
 # Import the PyQt and QGIS libraries
 import contextlib
 
-from qgis.PyQt.QtCore import (QSettings, QTranslator, QCoreApplication, qVersion)
+from qgis.PyQt.QtCore import (QSettings, QTranslator, QCoreApplication, Qt, qVersion)
 from qgis.PyQt.QtWidgets import (QApplication, QLineEdit, QInputDialog,
-                                 QAction, QMenu)
+                                 QAction, QMenu, QPushButton)
 from qgis.PyQt.QtGui import QIcon
 from qgis.core import (QgsApplication, QgsCoordinateTransform, Qgis,
                        QgsDataProvider, QgsProject, QgsLayerTree,
@@ -61,7 +61,7 @@ from .weblayers.azure_maps import (OlAzureRoadLayer,
                                    setAzureMapsKey,
                                    AZURE_MAPS_SIGNUP_URL)
 
-from . import network_hooks
+from . import api_keys, key_check, key_dialogs, kakao_map, network_hooks
 from .openlayers_preview import TmsPreview
 
 import os.path
@@ -106,6 +106,14 @@ class OpenlayersPlugin:
         self._azureLayerTypes = []
         # Preview (미리보기) dock; built in initGui once layer types exist.
         self._preview = None
+        # Kakao (official JavaScript SDK, shown in the preview window only)
+        self._kakao = None
+        self._kakaoMenu = None
+        self._kakaoOpenAction = None
+        # Azure Maps: watches the 401/403 answers of atlas.microsoft.com
+        self._azureWatch = None
+        # (provider, reason) pairs already announced in the message bar this session
+        self._authAnnounced = set()
 
     def _getAboutDialog(self):
         if self.dlgAbout is None:
@@ -133,13 +141,13 @@ class OpenlayersPlugin:
         azureMenu.addAction(self._actionAzureKey)
 
     def _refreshAzureMenuState(self):
-        """Enable Azure layer menu entries only when a key is configured.
+        """Azure layer entries follow the key state (name kept for old callers).
 
-        Re-run after the key is set or cleared in the configure dialog so
-        the menu state reflects the current QSettings value without a
-        plugin reload.
+        no key        -> greyed out, only 'Azure 구독 키 설정…' stays usable
+        key rejected  -> still usable (never blocked), marked '(키 확인 필요)'
+        key ok        -> normal
         """
-        keyPresent = bool(getAzureMapsKey())
+        st = api_keys.state(api_keys.AZURE)
         tooltipWhenDisabled = (
             "먼저 Azure 구독 키를 설정해 주세요 "
             "(이 그룹의 'Azure 구독 키 설정…' 항목)."
@@ -149,8 +157,77 @@ class OpenlayersPlugin:
             if action is None:
                 # initGui's per-group loop has not run yet; nothing to do.
                 continue
-            action.setEnabled(keyPresent)
-            action.setToolTip("" if keyPresent else tooltipWhenDisabled)
+            action.setEnabled(st != api_keys.UNSET)
+            action.setText(layer.displayName + api_keys.suffixFor(api_keys.AZURE))
+            if st == api_keys.UNSET:
+                action.setToolTip(tooltipWhenDisabled)
+            elif st == api_keys.CHECK:
+                action.setToolTip("저장된 Azure 구독 키가 거부되었습니다. "
+                                  "'Azure 구독 키 설정…'에서 키를 확인해 주세요.")
+            else:
+                action.setToolTip("")
+
+    def _refreshKakaoMenuState(self):
+        if self._kakaoOpenAction is None:
+            return
+        st = api_keys.state(api_keys.KAKAO)
+        self._kakaoOpenAction.setEnabled(st != api_keys.UNSET)
+        self._kakaoOpenAction.setText("카카오 지도 미리보기 열기" + api_keys.suffixFor(api_keys.KAKAO))
+        if st == api_keys.UNSET:
+            tip = "먼저 「카카오 JavaScript 키 설정…」에서 키를 입력해 주세요."
+        elif st == api_keys.CHECK:
+            tip = ("저장된 JavaScript 키가 거부되었습니다. 열 수는 있지만 지도가 나오지 않으면 "
+                   "「카카오 JavaScript 키 설정…」에서 키·도메인을 확인해 주세요.")
+        else:
+            tip = "카카오 지도는 미리보기 창에서만 표시됩니다(약관상 QGIS 레이어로 추가할 수 없음)."
+        self._kakaoOpenAction.setToolTip(tip)
+
+    def _refreshKeyMenuState(self):
+        self._refreshAzureMenuState()
+        self._refreshKakaoMenuState()
+
+    def _onKeyStatusChanged(self, provider):
+        self._refreshKeyMenuState()
+
+    # ------------------------------------------------ message bar / dialogs
+    def _announceAuthFailure(self, provider, reason, text):
+        """Message bar entry with a '키 설정 열기' button, once per reason and
+        session (a rejected key makes every tile fail; one notice is enough)."""
+        token = (provider, reason)
+        if token in self._authAnnounced:
+            return
+        self._authAnnounced.add(token)
+        opener = (self._configureKakaoKey if provider == api_keys.KAKAO
+                  else self._configureAzureMapsKey)
+        bar = self.iface.messageBar()
+        full = "%s 확인 필요: %s" % (api_keys.LABEL[provider], text)
+        QgsMessageLog.logMessage("%s: %s" % (api_keys.LABEL[provider], reason),
+                                 "TMS for Korea", Qgis.MessageLevel.Warning)
+        try:
+            from qgis.gui import QgsMessageBarItem
+            btn = QPushButton("키 설정 열기")
+            btn.clicked.connect(lambda *_: opener())
+            bar.pushItem(QgsMessageBarItem("TMS for Korea", full, btn,
+                                           Qgis.MessageLevel.Warning, 0))
+        except Exception:                  # test stand-ins without pushItem
+            bar.pushMessage("TMS for Korea", full,
+                            level=Qgis.MessageLevel.Warning, duration=0)
+
+    def _azureAuthFailed(self, status):
+        api_keys.setStatus(api_keys.AZURE, api_keys.CHECK, "http_%d" % status)
+        self._announceAuthFailure(api_keys.AZURE, "http_%d" % status,
+                                  key_check.azureMessage(key_check.R_AUTH))
+
+    def _kakaoAuthFailed(self, reason, message):
+        self._announceAuthFailure(api_keys.KAKAO, reason, message)
+
+    def _runBox(self, box):
+        """Seam for tests: show a result box modally."""
+        return box.exec()
+
+    def _runDialog(self, dlg):
+        """Seam for tests: show a dialog modally; True when accepted."""
+        return bool(dlg.exec())
 
     def _configureAzureMapsKey(self):
         # Simple modal text prompt; equivalent UX to other QGIS plugins that
@@ -171,24 +248,73 @@ class OpenlayersPlugin:
         )
         if not ok:
             return
-        setAzureMapsKey(key.strip())
-        # Reflect the new state on the Azure layer actions immediately so
-        # the user does not have to reopen the menu or reload the plugin.
-        self._refreshAzureMenuState()
-        if key.strip():
-            self.iface.messageBar().pushMessage(
-                "TMS for Korea",
-                "Azure 구독 키가 저장되었습니다. 이제 Azure 지도 레이어를 추가할 수 있습니다.",
-                level=Qgis.MessageLevel.Info,
-                duration=5,
-            )
-        else:
+        key = key.strip()
+        setAzureMapsKey(key)             # emits the status change -> menus refresh
+        self._authAnnounced = {t for t in self._authAnnounced if t[0] != api_keys.AZURE}
+        if not key:
             self.iface.messageBar().pushMessage(
                 "TMS for Korea",
                 "Azure 구독 키가 삭제되었습니다.",
                 level=Qgis.MessageLevel.Info,
                 duration=4,
             )
+            return
+        # connection test: one tile.  A failed test still keeps the key.
+        if self._azureWatch is not None:
+            self._azureWatch.paused = True
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            res = key_check.runBlockingUi(lambda: key_check.checkAzure(key))
+        finally:
+            QApplication.restoreOverrideCursor()
+            if self._azureWatch is not None:
+                self._azureWatch.paused = False
+        if res.kind == key_check.OK:
+            api_keys.setStatus(api_keys.AZURE, api_keys.OK)
+        elif res.kind == key_check.AUTH:
+            api_keys.setStatus(api_keys.AZURE, api_keys.CHECK, "http_%s" % res.http)
+        box = key_dialogs.resultBox(self.iface.mainWindow(), "Azure 지도 — 연결 시험",
+                                    key_dialogs.azureResultText(res))
+        self._lastResultBox = box
+        self._runBox(box)
+
+    # ------------------------------------------------------------- Kakao
+    def _configureKakaoKey(self):
+        dlg = key_dialogs.KakaoKeyDialog(self.iface.mainWindow(),
+                                         api_keys.getKey(api_keys.KAKAO),
+                                         self._kakao.port())
+        self._lastKakaoDialog = dlg
+        if not self._runDialog(dlg):
+            return
+        key, port = dlg.keyText(), dlg.port()
+        if port != self._kakao.port():
+            self._kakao.setPort(port)
+            self._kakao.stopServer()          # restarted on the new port when needed
+        self._kakao.forgetVerification()
+        api_keys.setKey(api_keys.KAKAO, key)
+        self._authAnnounced = {t for t in self._authAnnounced if t[0] != api_keys.KAKAO}
+        if not key:
+            self._kakao.stopServer()
+            self.iface.messageBar().pushMessage(
+                "TMS for Korea", "카카오 JavaScript 키가 삭제되었습니다.",
+                level=Qgis.MessageLevel.Info, duration=4)
+            return
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            res = self._kakao.testKey(key)
+        finally:
+            QApplication.restoreOverrideCursor()
+        box = key_dialogs.resultBox(
+            self.iface.mainWindow(), "카카오 지도 — 연결 시험",
+            key_dialogs.kakaoResultText(res, port), copyValue=self._kakao.origin())
+        self._lastResultBox = box
+        self._runBox(box)
+
+    def _openKakaoPreview(self):
+        if api_keys.state(api_keys.KAKAO) == api_keys.UNSET:
+            self._configureKakaoKey()
+            return
+        self._preview.showKakao()
 
     def initGui(self):
         # Install Naver UA workaround as early as possible so it is active
@@ -211,9 +337,8 @@ class OpenlayersPlugin:
         # Kakao Maps - direct tile calls are not allowed (official notice:
         # https://devtalk.kakao.com/t/api-daumcdn-net/152465): Kakao permits
         # only its own JavaScript SDK, and daumcdn.net tile delivery ends on
-        # 2026-11-30.  Until an SDK based layer exists a disabled placeholder
-        # submenu surfaces the situation in the UI so users discover it
-        # without reading the README.
+        # 2026-11-30.  So Kakao is NOT a layer type here: it lives in the
+        # preview window (kakao_map.py) and in its own submenu below.
         # self._olLayerTypeRegistry.register(OlDaumStreetLayer())
         # self._olLayerTypeRegistry.register(OlDaumHybridLayer())
         # self._olLayerTypeRegistry.register(OlDaumSatelliteLayer())
@@ -271,7 +396,9 @@ class OpenlayersPlugin:
         # QtWebKit).  Its menu action is the dock's own toggleViewAction(), so
         # closing the dock with its X button also clears the menu check mark.
         # The dock starts closed, like 3.0.5.
-        self._preview = TmsPreview(self.iface, self._olLayerTypeRegistry)
+        self._kakao = kakao_map.KakaoService()
+        self._kakao.authFailed.connect(self._kakaoAuthFailed)
+        self._preview = TmsPreview(self.iface, self._olLayerTypeRegistry, kakao=self._kakao)
         self._olMenu.insertAction(self._actionAbout, self._preview.toggleAction())
 
         for group in self._olLayerTypeRegistry.groups():
@@ -286,24 +413,23 @@ class OpenlayersPlugin:
         self._attachAzureConfigureAction()
         self._refreshAzureMenuState()
 
-        # Disabled Kakao Maps placeholder — communicates upstream policy
-        # block in the UI itself instead of silently omitting the group.
-        self._kakaoPlaceholderMenu = QMenu("카카오 지도")
-        self._kakaoPlaceholderMenu.setIcon(QIcon(":/plugins/tmsforkorea/openlayers.png"))
-        self._kakaoInfoAction = QAction(
-            "사용 불가 — 카카오 타일 직접 호출 불허",
-            self.iface.mainWindow(),
-        )
-        self._kakaoInfoAction.setEnabled(False)
-        self._kakaoInfoAction.setToolTip(
-            "카카오는 공식 SDK 외의 방법으로 지도 타일을 직접 호출하는 것을\n"
-            "허용하지 않으며, daumcdn.net 제공은 2026-11-30 에 종료됩니다.\n"
-            "(출처: https://devtalk.kakao.com/t/api-daumcdn-net/152465)\n"
-            "공식 JavaScript SDK 방식은 추후 제공 여부를 검토 중입니다."
-        )
-        self._kakaoPlaceholderMenu.addAction(self._kakaoInfoAction)
-        self._kakaoPlaceholderMenu.setEnabled(False)
-        self._olMenu.addMenu(self._kakaoPlaceholderMenu)
+        # key state changes (saved, cleared, rejected) refresh every menu at once
+        api_keys.notifier().statusChanged.connect(self._onKeyStatusChanged)
+        self._azureWatch = network_hooks.AzureAuthWatch(getAzureMapsKey, self._azureAuthFailed)
+
+        # Kakao Maps: official JavaScript SDK in the preview window only.
+        # (Direct tile calls are not allowed, see kakao_map.py.)
+        self._kakaoMenu = QMenu("카카오 지도")
+        self._kakaoMenu.setIcon(QIcon(":/plugins/tmsforkorea/openlayers.png"))
+        self._kakaoKeyAction = QAction("카카오 JavaScript 키 설정…", self.iface.mainWindow())
+        self._kakaoKeyAction.triggered.connect(self._configureKakaoKey)
+        self._kakaoOpenAction = QAction("카카오 지도 미리보기 열기", self.iface.mainWindow())
+        self._kakaoOpenAction.triggered.connect(self._openKakaoPreview)
+        self._kakaoMenu.addAction(self._kakaoOpenAction)
+        self._kakaoMenu.addSeparator()
+        self._kakaoMenu.addAction(self._kakaoKeyAction)
+        self._olMenu.addMenu(self._kakaoMenu)
+        self._refreshKakaoMenuState()
 
         # Create Web menu, if it doesn't exist yet
         self.iface.addPluginToWebMenu("_tmp", self._actionAbout)
@@ -324,10 +450,26 @@ class OpenlayersPlugin:
     def unload(self):
         self.iface.webMenu().removeAction(self._olMenu.menuAction())
 
+        with contextlib.suppress(TypeError, RuntimeError):
+            api_keys.notifier().statusChanged.disconnect(self._onKeyStatusChanged)
+        if self._azureWatch is not None:
+            self._azureWatch.close()
+            self._azureWatch = None
+
         # Remove the preview dock and the cross marker on the main canvas.
         if self._preview is not None:
             self._preview.unload()
             self._preview = None
+
+        # Kakao: stop the local page server (frees the port) after the web
+        # view that used it is gone.
+        if self._kakao is not None:
+            with contextlib.suppress(TypeError, RuntimeError):
+                self._kakao.authFailed.disconnect(self._kakaoAuthFailed)
+            self._kakao.shutdown()
+            self._kakao.deleteLater()
+            self._kakao = None
+        self._kakaoOpenAction = None
 
         # Unregister plugin layer type from the application registry
         self.pluginLayerRegistry.removePluginLayerType(

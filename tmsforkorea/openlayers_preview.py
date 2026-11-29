@@ -15,6 +15,12 @@ Behaviour kept from 3.0.5:
   * buttons: Refresh, Add map (adds the chosen basemap to the project),
     Save image (JPG), Copy extent as KML
 
+Kakao Maps (official JavaScript SDK, shown only in this window): selecting a
+"카카오 ..." map swaps the canvas for a web view (see kakao_map.py).  The map
+follows the main canvas centre/scale; "add map" is disabled because Kakao does
+not allow its map as a QGIS layer; saving the current view as JPG and copying
+the extent as KML still work.
+
 Fixes compared with 3.0.5:
   * the menu entry is the dock's own toggleViewAction(), so closing the dock
     with its X button unchecks the menu item (3.0.5 left the check mark on)
@@ -23,6 +29,7 @@ Fixes compared with 3.0.5:
   * no OGR / JavaScript / evaluateJavaScript: nothing synchronous with a
     browser engine
 """
+import json
 import os
 
 from qgis.PyQt.QtCore import Qt, QSize, QTimer
@@ -35,6 +42,7 @@ from qgis.core import (Qgis, QgsCoordinateReferenceSystem,
                        QgsRasterLayer, QgsRectangle)
 from qgis.gui import QgsMapCanvas, QgsMapToolPan, QgsVertexMarker
 
+from . import api_keys, kakao_map
 from .weblayers.azure_maps import OlAzureMapsLayer
 
 LOG_TAG = "TMS for Korea"
@@ -75,8 +83,15 @@ def createPreviewLayers(layerType):
 
 
 class PreviewWidget(QWidget):
-    def __init__(self, iface, registry, dock, parent=None):
+    def __init__(self, iface, registry, dock, kakao=None, parent=None):
         QWidget.__init__(self, parent)
+        self._kakao = kakao                # KakaoService or None
+        self._kakaoView = None             # KakaoWebView while a Kakao map is shown
+        self._kakaoActive = False          # a Kakao map is the current content
+        self._kakaoState = {}              # last state() answer of the page
+        self._kakaoToken = 0               # invalidates stale async answers
+        self._kakaoStarted = False
+        self._kakaoKind = "roadmap"
         self._iface = iface
         self._main = iface.mapCanvas()
         self._registry = registry
@@ -98,7 +113,11 @@ class PreviewWidget(QWidget):
         self._syncTimer.setSingleShot(True)
         self._syncTimer.setInterval(30)
         self._syncTimer.timeout.connect(self._syncFromMain)
+        self._pollTimer = QTimer(self)          # Kakao page state (marker, errors)
+        self._pollTimer.setInterval(700)
+        self._pollTimer.timeout.connect(self._pollKakao)
         self._setControlsEnabled(False)
+        api_keys.notifier().statusChanged.connect(self._keyStatusChanged)
 
     # ---------------------------------------------------------------- ui
     def _icon(self, name):
@@ -145,6 +164,11 @@ class PreviewWidget(QWidget):
         lay.addLayout(top)
         lay.addWidget(self.lbStatus)
         lay.addWidget(self.canvas, 1)
+        self.kakaoHost = QWidget(self)         # holds the web view while Kakao is shown
+        self.kakaoHost.setMinimumSize(QSize(200, 200))
+        QVBoxLayout(self.kakaoHost).setContentsMargins(0, 0, 0, 0)
+        self.kakaoHost.setVisible(False)
+        lay.addWidget(self.kakaoHost, 1)
         lay.addLayout(bottom)
 
         self.cbEnable.toggled.connect(self.setPreviewEnabled)
@@ -156,13 +180,13 @@ class PreviewWidget(QWidget):
         self.pbKml.clicked.connect(self.copyExtentKml)
 
     def _populateTypes(self):
-        """(Re)fill the combo box from the registry.
+        """(Re)fill the combo box from the registry (+ the Kakao types).
 
-        Only layer types that can be shown as plain XYZ tiles are listed
-        (Kakao is not registered at all, so it never appears).  Azure Maps
-        entries stay visible but disabled while no subscription key is set;
-        the list is rebuilt each time the preview is switched on so a key
-        entered in the meantime is picked up.
+        Only layer types that can be shown as plain XYZ tiles are listed.
+        Entries that need a user key (Azure Maps, Kakao) stay visible: greyed
+        out while no key is stored, usable with a "(키 확인 필요)" mark when
+        the key failed its last check.  The list is rebuilt each time the
+        preview is switched on or a key state changes.
         """
         prev = self.cbType.currentData() if self.cbType.count() else None
         self.cbType.blockSignals(True)
@@ -171,36 +195,95 @@ class PreviewWidget(QWidget):
         model = self.cbType.model()
         firstEnabled = -1
         select = -1
-        for lt in self._registry.types():
-            usable = lt.hasXYZUrl()
-            if not usable and not isinstance(lt, OlAzureMapsLayer):
+        candidates = list(self._registry.types())
+        if self._kakao is not None:
+            candidates += kakao_map.kakaoTypes()
+        for lt in candidates:
+            isKakao = getattr(lt, "isKakao", False)
+            isAzure = isinstance(lt, OlAzureMapsLayer)
+            if not isKakao and not isAzure and not lt.hasXYZUrl():
                 continue
             row = len(self._types)
             self._types.append(lt)
+            if isKakao or isAzure:
+                prov = api_keys.KAKAO if isKakao else api_keys.AZURE
+                st = api_keys.state(prov)
+                keyWord = "JavaScript 키" if isKakao else "구독 키"
+                if st == api_keys.UNSET:
+                    text, usable = "%s (%s 필요)" % (lt.displayName, keyWord), False
+                    tip = ("먼저 '웹 > TMS for Korea > %s' 에서 %s를 입력해 주세요."
+                           % ("카카오 지도 > 카카오 JavaScript 키 설정…" if isKakao
+                              else "Azure 지도 > Azure 구독 키 설정…", keyWord))
+                elif st == api_keys.CHECK:
+                    text, usable = lt.displayName + " (키 확인 필요)", True
+                    tip = "저장된 키가 거부되었습니다. 키 설정을 다시 확인해 주세요."
+                else:
+                    text, usable, tip = lt.displayName, True, ""
+                if isKakao:
+                    tip = (tip + "\n" if tip else "") + "카카오 지도는 미리보기 창에서만 표시됩니다."
+            else:
+                text, usable, tip = lt.displayName, True, ""
+            self.cbType.addItem(text, lt.layerTypeId)
+            item = model.item(row)
+            if item is not None:
+                item.setEnabled(usable)
+                item.setToolTip(tip)
             if usable:
-                self.cbType.addItem(lt.displayName, lt.layerTypeId)
                 if firstEnabled < 0:
                     firstEnabled = row
                 if prev is not None and lt.layerTypeId == prev:
                     select = row
-            else:   # Azure without key
-                self.cbType.addItem(lt.displayName + " (구독 키 필요)", lt.layerTypeId)
-                item = model.item(row)
-                if item is not None:
-                    item.setEnabled(False)
-                    item.setToolTip("먼저 '웹 > TMS for Korea > Azure 지도 > "
-                                    "Azure 구독 키 설정…' 에서 키를 입력해 주세요.")
         if select < 0:
             select = firstEnabled
         if select >= 0:
             self.cbType.setCurrentIndex(select)
         self.cbType.blockSignals(False)
 
+    def refreshTypes(self):
+        """Re-read key states into the combo (after a key was set/cleared)."""
+        before = getattr(self.currentLayerType(), "layerTypeId", None)
+        self._populateTypes()
+        after = getattr(self.currentLayerType(), "layerTypeId", None)
+        if self._enabled:
+            if before != after:
+                self._loadType(self.cbType.currentIndex())     # selection moved on
+            elif not self._isUsable(self.currentLayerType()):
+                self.cbEnable.setChecked(False)                 # key removed under us
+        self._updateAddButton()
+
+    def _keyStatusChanged(self, provider):
+        if provider == api_keys.KAKAO and self._kakao is not None:
+            self._kakao.forgetVerification()
+        if self._kakao is not None or provider == api_keys.AZURE:
+            self.refreshTypes()
+
+    def _isUsable(self, lt):
+        if lt is None:
+            return False
+        if getattr(lt, "isKakao", False):
+            return self._kakao is not None and api_keys.state(api_keys.KAKAO) != api_keys.UNSET
+        return lt.hasXYZUrl()
+
     def _setControlsEnabled(self, on):
-        for w in (self.cbType, self.pbAdd, self.pbRefresh, self.pbSave,
+        for w in (self.cbType, self.pbRefresh, self.pbSave,
                   self.pbKml, self.cbHideCross):
             w.setEnabled(on)
-        self.canvas.setVisible(on)
+        self._controlsOn = on
+        self._updateAddButton()
+        if not on:
+            self._showMode("none")
+
+    def _updateAddButton(self):
+        on = getattr(self, "_controlsOn", False)
+        kakao = getattr(self.currentLayerType(), "isKakao", False)
+        self.pbAdd.setEnabled(on and not kakao)
+        self.pbAdd.setToolTip("카카오 지도는 약관상 QGIS 레이어로 추가할 수 없습니다"
+                              if kakao else "이 지도를 프로젝트에 레이어로 추가")
+
+    def _showMode(self, mode):
+        """mode: 'canvas', 'kakao' or 'none' -- which content widget is visible."""
+        self.canvas.setVisible(mode == "canvas")
+        self.kakaoHost.setVisible(mode == "kakao")
 
     def _warn(self, text):
         bar = self._iface.messageBar() if hasattr(self._iface, "messageBar") else None
@@ -220,7 +303,7 @@ class PreviewWidget(QWidget):
                 return
             self._populateTypes()
             cur = self.currentLayerType()
-            if cur is None or not cur.hasXYZUrl():
+            if not self._isUsable(cur):
                 self._warn("미리볼 수 있는 지도가 없습니다.")
                 self.cbEnable.blockSignals(True)
                 self.cbEnable.setChecked(False)
@@ -234,9 +317,11 @@ class PreviewWidget(QWidget):
             self._enabled = False
             self._disconnect()
             self._marker.setVisible(False)
+            self._stopKakao()
             self._setControlsEnabled(False)
             self.canvas.setLayers([])
             self._layers = []
+            self._setStatus("")
 
     def isPreviewEnabled(self):
         return self._enabled
@@ -263,6 +348,7 @@ class PreviewWidget(QWidget):
 
     # ------------------------------------------------------- map type
     def _typeChanged(self, index):
+        self._updateAddButton()
         if self._enabled:
             self._loadType(index)
 
@@ -274,18 +360,21 @@ class PreviewWidget(QWidget):
         lt = self._types[index] if 0 <= index < len(self._types) else None
         self._layers = []
         self.canvas.setLayers([])
+        if getattr(lt, "isKakao", False):
+            self._loadKakao(lt)
+            return
+        self._stopKakao()
         if lt is None:
             return
         layers = createPreviewLayers(lt) if lt.hasXYZUrl() else []
         if not layers:
-            self.lbStatus.setText("'%s' 지도를 미리볼 수 없습니다. "
-                                  "('로그 메시지 > TMS for Korea' 참고)" % lt.displayName)
-            self.lbStatus.setVisible(True)
-            self.canvas.setVisible(False)
+            self._setStatus("'%s' 지도를 미리볼 수 없습니다. "
+                            "('로그 메시지 > TMS for Korea' 참고)" % lt.displayName)
+            self._showMode("none")
             self._marker.setVisible(False)
             return
-        self.lbStatus.setVisible(False)
-        self.canvas.setVisible(True)
+        self._setStatus("")
+        self._showMode("canvas")
         crs = lt.coordRefSys(self._main.mapSettings().destinationCrs())
         if crs is None or not crs.isValid():
             crs = QgsCoordinateReferenceSystem("EPSG:3857")
@@ -297,12 +386,150 @@ class PreviewWidget(QWidget):
 
     def refreshMap(self):
         if self._enabled:
+            self._stopKakao()          # a Kakao page is rebuilt from scratch
             self._loadType(self.cbType.currentIndex())
 
     def addCurrentMap(self):
         lt = self.currentLayerType()
-        if lt is not None and lt.hasXYZUrl():
+        if lt is not None and not getattr(lt, "isKakao", False) and lt.hasXYZUrl():
             lt.addLayer()          # same callback as the menu entry
+
+    # ---------------------------------------------------------- Kakao
+    def _setStatus(self, text):
+        self.lbStatus.setText(text)
+        self.lbStatus.setVisible(bool(text))
+
+    def _hasContent(self):
+        return bool(self._layers) or self._kakaoActive
+
+    def _loadKakao(self, lt):
+        """Show the SDK map for *lt* (a KakaoMapType)."""
+        self._marker.setVisible(False)
+        if self._kakaoView is not None and self._kakaoStarted:
+            # same page, other map type: no reload needed
+            self._kakaoKind = lt.kind
+            self._kakaoView.runJs("TMSK.setKind(%s)" % json.dumps(lt.kind))
+            return
+        self._stopKakao()
+        token = self._kakaoToken
+        ok, msg = self._kakao.prepare()
+        if not ok:
+            self._setStatus(msg)
+            self._warn(msg)
+            self._showMode("none")
+            return
+        self._setStatus("카카오 키를 확인하는 중…")
+        self._showMode("none")
+
+        def verified(res):
+            if token != self._kakaoToken or not self._enabled:
+                return
+            if res.kind == "ok":
+                self._startKakaoPage(lt)
+            elif res.kind == "auth":
+                # state and the message bar were handled by the service
+                self._setStatus(res.message or "카카오 키를 확인해 주세요.")
+            elif res.kind == "network":
+                self._setStatus(res.message or "카카오 서버에 연결하지 못했습니다.")
+            else:
+                self._setStatus(res.message or "카카오 서버 응답을 해석하지 못했습니다.")
+        self._kakao.verify(verified)
+
+    def _startKakaoPage(self, lt):
+        try:
+            view = kakao_map.KakaoWebView(self.kakaoHost)
+        except Exception as exc:
+            QgsMessageLog.logMessage("kakao web view: %s" % exc, LOG_TAG, Qgis.MessageLevel.Warning)
+            self._setStatus("이 환경에서는 카카오 지도를 쓸 수 없습니다(웹 보기를 만들지 못했습니다).")
+            return
+        self.kakaoHost.layout().addWidget(view)
+        self._kakaoView = view
+        self._kakaoState = {}
+        self._kakaoStarted = False
+        self._kakaoKind = lt.kind
+        self._setStatus("카카오 지도를 불러오는 중…")
+        self._showMode("kakao")
+        view.loaded.connect(self._kakaoPageLoaded)
+        view.load(self._kakao.pageUrl())
+
+    def _kakaoPageLoaded(self, ok):
+        if self._kakaoView is None:
+            return
+        if not ok:
+            self._setStatus("카카오 지도 페이지를 열지 못했습니다. 새로 고침으로 다시 시도해 주세요.")
+            return
+        if self._kakaoStarted:
+            return
+        self._kakaoStarted = True
+        lat, lng, level = self._canvasView()
+        self._kakaoView.runJs("TMSK.start(%s,%.8f,%.8f,%d,%s)" % (
+            json.dumps(self._kakao.key()), lat, lng, level, json.dumps(self._kakaoKind)))
+        self._kakaoActive = True
+        self._pollTimer.start()
+
+    def _canvasView(self):
+        try:
+            lat, lng, level, _res = kakao_map.viewFromCanvas(self._main)
+            return lat, lng, level
+        except Exception as exc:        # outside the projection domain etc.
+            QgsMessageLog.logMessage("kakao view: %s" % exc, LOG_TAG, Qgis.MessageLevel.Info)
+            return 37.5665, 126.9780, 4
+
+    def _pollKakao(self):
+        if self._kakaoView is None:
+            return
+        token = self._kakaoToken
+
+        def got(raw):
+            if token != self._kakaoToken or self._kakaoView is None:
+                return
+            try:
+                st = json.loads(raw) if raw else {}
+            except (TypeError, ValueError):
+                return
+            self._kakaoState = st
+            phase = st.get("phase")
+            if phase == "ready":
+                self._setStatus("")
+            elif phase == "sdk-error":
+                self._pollTimer.stop()
+                self._kakaoSdkFailed()
+            elif phase == "error":
+                self._pollTimer.stop()
+                self._setStatus("카카오 지도를 만들지 못했습니다: %s" % st.get("err", ""))
+            self._updateMarker()
+        self._kakaoView.runJs("TMSK.state()", got)
+
+    def _kakaoSdkFailed(self):
+        """The SDK script did not load: ask the server why (key, domain,
+        service switch, network) so the message names the cause."""
+        self._setStatus("카카오 SDK 를 불러오지 못했습니다. 원인을 확인하는 중…")
+        token = self._kakaoToken
+
+        def why(res):
+            if token != self._kakaoToken or not self._enabled:
+                return
+            if res.kind == "ok":
+                self._setStatus("카카오 SDK 를 불러오지 못했습니다(키·도메인은 정상). "
+                                "새로 고침으로 다시 시도해 주세요.")
+            elif res.kind == "auth":
+                self._setStatus(res.message)
+            else:
+                self._setStatus("카카오 서버에 연결하지 못했습니다. 새로 고침으로 다시 시도해 주세요.")
+        self._kakao.verify(why, force=True)
+
+    def _stopKakao(self):
+        self._kakaoToken += 1
+        self._pollTimer.stop()
+        self._kakaoActive = False
+        self._kakaoStarted = False
+        self._kakaoState = {}
+        view, self._kakaoView = self._kakaoView, None
+        if view is not None:
+            self.kakaoHost.layout().removeWidget(view)
+            view.shutdown()
+        if self._kakao is not None:
+            self._kakao.stopServer()       # the port is only held while a Kakao map is open
 
     # ------------------------------------------------------------ sync
     def _scheduleSync(self, *args):
@@ -313,7 +540,14 @@ class PreviewWidget(QWidget):
         return QgsCoordinateTransform(src, dst, QgsProject.instance())
 
     def _syncFromMain(self):
-        if not self._enabled or not self._layers:
+        if not self._enabled:
+            return
+        if self._kakaoActive:
+            if self._kakaoStarted and self._kakaoView is not None:
+                lat, lng, level = self._canvasView()
+                self._kakaoView.runJs("TMSK.setView(%.8f,%.8f,%d)" % (lat, lng, level))
+            return
+        if not self._layers:
             return
         srcCrs = self._main.mapSettings().destinationCrs()
         dstCrs = self.canvas.mapSettings().destinationCrs()
@@ -339,9 +573,24 @@ class PreviewWidget(QWidget):
         self._updateMarker()
 
     def _updateMarker(self, *args):
-        if (not self._enabled or not self._layers
+        if self._marker is None:
+            return
+        if (not self._enabled or not self._hasContent()
                 or self.cbHideCross.isChecked()):
             self._marker.setVisible(False)
+            return
+        if self._kakaoActive:
+            st = self._kakaoState
+            if "lat" not in st:
+                self._marker.setVisible(False)
+                return
+            try:
+                center = kakao_map.toCanvasPoint(self._main, st["lat"], st["lng"])
+            except Exception:
+                self._marker.setVisible(False)
+                return
+            self._marker.setCenter(center)
+            self._marker.setVisible(True)
             return
         center = self.canvas.extent().center()
         srcCrs = self.canvas.mapSettings().destinationCrs()
@@ -357,11 +606,18 @@ class PreviewWidget(QWidget):
 
     # --------------------------------------------------- image / kml
     def saveImage(self, path):
-        """Save what the preview shows (JPG/PNG by extension). Returns bool."""
-        if not self._enabled or not self._layers:
+        """Save what the preview shows (JPG/PNG by extension). Returns bool.
+
+        For Kakao this is the one screen the user is looking at, with the
+        Kakao logo and copyright exactly as the SDK draws them."""
+        if not self._enabled or not self._hasContent():
             return False
-        self.canvas.waitWhileRendering()
         fmt = "JPG" if path.lower().endswith((".jpg", ".jpeg")) else "PNG"
+        if self._kakaoActive:
+            if self._kakaoView is None:
+                return False
+            return self._kakaoView.grabImage().save(path, fmt)
+        self.canvas.waitWhileRendering()
         return self.canvas.grab().save(path, fmt)
 
     def _saveImageDialog(self):
@@ -373,11 +629,18 @@ class PreviewWidget(QWidget):
                 self._warn("이미지를 저장하지 못했습니다: " + path)
 
     def extentKml(self):
-        crs4326 = QgsCoordinateReferenceSystem("EPSG:4326")
-        ext = self.canvas.extent()
-        ext = self._xform(self.canvas.mapSettings().destinationCrs(),
-                          crs4326).transformBoundingBox(ext)
-        x0, y0, x1, y1 = ext.xMinimum(), ext.yMinimum(), ext.xMaximum(), ext.yMaximum()
+        if self._kakaoActive:
+            st = self._kakaoState
+            if "sw" not in st:
+                return ""
+            y0, x0 = st["sw"]
+            y1, x1 = st["ne"]
+        else:
+            crs4326 = QgsCoordinateReferenceSystem("EPSG:4326")
+            ext = self.canvas.extent()
+            ext = self._xform(self.canvas.mapSettings().destinationCrs(),
+                              crs4326).transformBoundingBox(ext)
+            x0, y0, x1, y1 = ext.xMinimum(), ext.yMinimum(), ext.xMaximum(), ext.yMaximum()
         ring = " ".join("%.8f,%.8f,0" % p for p in
                         ((x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)))
         return ('<?xml version="1.0" encoding="UTF-8"?>'
@@ -388,14 +651,33 @@ class PreviewWidget(QWidget):
                 '</Placemark></kml>' % ring)
 
     def copyExtentKml(self):
-        if self._enabled and self._layers:
-            QApplication.clipboard().setText(self.extentKml())
+        if self._enabled and self._hasContent():
+            kml = self.extentKml()
+            if kml:
+                QApplication.clipboard().setText(kml)
+
+    # ------------------------------------------------------ show Kakao
+    def selectKakao(self, kind="roadmap"):
+        """Select a Kakao entry in the combo (does not switch the preview on)."""
+        self._populateTypes()
+        for i, lt in enumerate(self._types):
+            if getattr(lt, "isKakao", False) and lt.kind == kind \
+                    and self.cbType.model().item(i).isEnabled():
+                self.cbType.setCurrentIndex(i)
+                return True
+        return False
 
     # --------------------------------------------------------- teardown
     def shutdown(self):
         self._syncTimer.stop()
+        self._pollTimer.stop()
+        try:
+            api_keys.notifier().statusChanged.disconnect(self._keyStatusChanged)
+        except (TypeError, RuntimeError):
+            pass
         self._disconnect()
         self._enabled = False
+        self._stopKakao()
         if self._marker is not None:
             try:
                 self._main.scene().removeItem(self._marker)
@@ -411,11 +693,11 @@ class TmsPreview:
 
     OBJECT_NAME = "dwTmsForKoreaPreview"
 
-    def __init__(self, iface, registry):
+    def __init__(self, iface, registry, kakao=None):
         self._iface = iface
         self._dock = QDockWidget("미리보기", iface.mainWindow())
         self._dock.setObjectName(self.OBJECT_NAME)
-        self._widget = PreviewWidget(iface, registry, self._dock)
+        self._widget = PreviewWidget(iface, registry, self._dock, kakao=kakao)
         self._dock.setWidget(self._widget)
         iface.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self._dock)
         self._dock.hide()
@@ -434,6 +716,17 @@ class TmsPreview:
 
     def widget(self):
         return self._widget
+
+    def showKakao(self, kind="roadmap"):
+        """Open the dock with a Kakao map ("카카오 지도 미리보기 열기")."""
+        self._dock.show()
+        self._dock.raise_()
+        w = self._widget
+        w.selectKakao(kind)
+        if w.isPreviewEnabled():
+            w._loadType(w.cbType.currentIndex())
+        else:
+            w.cbEnable.setChecked(True)
 
     def _visibilityChanged(self, visible):
         if not visible and self._widget.isPreviewEnabled():
