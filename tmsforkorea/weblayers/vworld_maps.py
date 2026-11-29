@@ -79,10 +79,19 @@ class OlVWorldSatelliteLayer(OlVWorldMapsLayer):
                                    displayName='브이월드 위성지도')
 
 
+# 2d/gray/service answers HTTP 404 for every tile since the service dropped it;
+# the live "white" style (light, mostly white base map with colored labels) is
+# what replaces it.  layerTypeName stays 'VWorld Gray' so projects and the
+# internal registry keep working; only the visible name follows the real map.
+VWORLD_GRAY_DEAD_PATH = '2d/gray/service'
+VWORLD_WHITE_PATH = '2d/white/service'
+VWORLD_GRAY_OLD_NAMES = ('VWorld Gray', '브이월드 흑백지도')
+
+
 class OlVWorldGrayLayer(OlVWorldMapsLayer):
 
     def __init__(self):
-        tmsUrl = 'https://xdworld.vworld.kr/2d/gray/service/{z}/{x}/{y}.png'
+        tmsUrl = 'https://xdworld.vworld.kr/' + VWORLD_WHITE_PATH + '/{z}/{x}/{y}.png'
         OlVWorldMapsLayer.__init__(self, name='VWorld Gray', html='vworld_gray.html',
                                    xyzUrl=tmsUrl, tilePixelRatio=1,
-                                   displayName='브이월드 흑백지도')
+                                   displayName='브이월드 백지도')
