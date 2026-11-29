@@ -49,7 +49,8 @@ Azure 지도 사용법
 2. Azure 포털 → "Azure Maps" 리소스 생성 → "Authentication" 메뉴에서 **Primary Key** 복사.
 3. QGIS 메뉴 `웹 → TMS for Korea → Azure 지도 → Azure 구독 키 설정…` 클릭, 키 입력.
 4. 키가 저장되면 Azure 레이어 3종이 활성화됩니다. 미설정 상태에서는 회색으로 표시됩니다.
-5. 키 변경/삭제 시 QGIS 재시작 불필요. 다이얼로그에서 값을 비우고 확인하면 키가 삭제됩니다.
+5. 키 변경/삭제 시 QGIS 재시작 불필요. 키 설정 대화상자의 **「키 지우기」** 버튼(키가 저장돼
+   있을 때만 활성, 확인 창 후 삭제) 또는 값을 비우고 확인하면 키가 삭제됩니다.
 6. 키를 저장하면 바로 연결 시험(타일 1장)을 하고 결과를 알려 줍니다(실패해도 키는 저장됩니다).
    Azure 가 키를 거부(401/403)하면 레이어 항목에 「(키 확인 필요)」가 붙고 메시지 바로
    알립니다. 항목을 막지는 않으며, 네트워크 오류·시간 초과는 상태를 바꾸지 않습니다.
@@ -80,6 +81,20 @@ Azure 지도 사용법
    있습니다. 「레이어 추가」는 약관상 막혀 있습니다.
 6. 키가 거부되면(키 오류·도메인 미등록·서비스 꺼짐) 「(키 확인 필요)」 표시와 메시지 바로
    알리며 막지는 않습니다. 네트워크 문제는 상태를 바꾸지 않고 화면에만 표시합니다.
+7. 키를 지우려면 키 설정 대화상자의 **「키 지우기」** 를 누릅니다(키가 저장돼 있을 때만 활성).
+   「저장된 키를 지울까요? 지우면 카카오 지도를 쓸 수 없습니다.」 확인 창에서 확인하면 키와 상태가
+   지워지고, 열려 있던 카카오 미리보기는 다른 지도로 바뀌며 임시 서버 포트가 해제됩니다. 취소하면
+   아무것도 바뀌지 않습니다(키를 비우고 확인을 눌러도 지워집니다). Azure 키 설정도 같습니다.
+
+> **카카오 지도는 미리보기 전용입니다.** 약관상 QGIS 레이어로는 추가할 수 없고 미리보기 창에서만
+> 볼 수 있습니다. 미리보기 창에서 카카오 지도를 고르면 지도 위쪽 안내 줄에 항상
+> 「카카오 지도: 미리보기 전용(레이어 추가 불가)」가 표시되고, 「카카오 지도 미리보기 열기」 메뉴
+> 툴팁·키 설정 대화상자에도 같은 안내가 있습니다.
+>
+> **국내 지역만 제공됩니다.** 본 지도의 중심이 국내 범위(경도 124~132°, 위도 33~38.7° 의 단순
+> 사각형; 독도·마라도·백령도 포함) 밖이면 안내 줄에 「카카오 지도는 국내 지역만 제공됩니다」가
+> 덧붙고(지적편집도는 「지적편집도는 국내 용도지역만 표시됩니다」도), 국내로 돌아오면 사라집니다.
+> 사각형이라 국경 근처(쓰시마·북한 일부 등)는 국내로 판정될 수 있는 단순 안내입니다.
 
 웹 엔진이 필요합니다(QGIS 4.x: QtWebEngine, QGIS 3.x Windows: QtWebKit). 없는 환경에서는
 「이 환경에서는 카카오 지도를 쓸 수 없습니다」 안내만 표시합니다. 일반지도·스카이뷰·하이브리드는
@@ -148,5 +163,9 @@ JavaScript key, the Kakao Map service switched on for the app, and the web
 domain http://localhost:18765 registered (the plugin serves the map page from
 a small local server bound to 127.0.0.1; the port is configurable). Keys of
 both services have a state (unset / ok / "check key"); saving a key runs a
-connection test, a rejected key is flagged but never blocks the menu.
+connection test, a rejected key is flagged but never blocks the menu, and a
+"키 지우기" (clear key) button in the key dialogs removes a stored key after a
+confirmation. Kakao Maps is preview-only (not addable as a QGIS layer); the
+Preview window says so on a standing line and, when the centre of the main
+map is outside Korea, that Kakao Maps covers Korea only.
 See [MIGRATION.md](MIGRATION.md) for the full porting record.

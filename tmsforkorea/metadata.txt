@@ -81,6 +81,22 @@ changelog=
           하고 결과를 한국어로 보여 주며(실패해도 키는 저장됨), QGIS 시작 때는 검증하지 않고
           처음 쓸 때 검증합니다. 빈 값으로 저장하면 키가 지워집니다. Azure 레이어는 순수 XYZ
           레이어라서 QGIS 네트워크 응답(atlas.microsoft.com 401/403)으로 상태를 바꿉니다.
+        - 카카오 지도는 「미리보기 전용」입니다(약관상 QGIS 레이어로는 추가할 수 없고 미리보기
+          창에서만 볼 수 있습니다). 이를 「카카오 지도 미리보기 열기」 툴팁·메뉴 상태 표시줄 팁,
+          카카오 키 설정 대화상자, 미리보기 창에서 카카오 지도를 고를 때 지도 위쪽 안내 줄
+          「카카오 지도: 미리보기 전용(레이어 추가 불가)」으로 항상 알립니다.
+        - 서비스 범위 안내: 카카오 지도는 국내 지역만 제공하므로, 미리보기에서 카카오를 보는 중
+          본 지도의 중심이 국내 범위(경도 124~132°, 위도 33~38.7° 의 단순 사각형으로 독도·마라도·
+          백령도를 포함) 밖이면 안내 줄에 「카카오 지도는 국내 지역만 제공됩니다」를 덧붙이고
+          (지적편집도는 「지적편집도는 국내 용도지역만 표시됩니다」도 함께), 국내로 돌아오면
+          사라집니다. 안내는 지도 위쪽의 작은 줄에만 표시되어 지도를 가리지 않습니다.
+        - 키 지우기(Azure·카카오 공통): 키 설정 대화상자에 「키 지우기」 버튼을 넣었습니다. 키가
+          저장돼 있을 때만 활성이고, 누르면 「저장된 키를 지울까요? 지우면 ○○ 지도를 쓸 수
+          없습니다」를 묻습니다. 확인하면 키와 상태 값을 모두 지워 미설정이 되고(메뉴의 레이어·미리보기
+          항목은 즉시 회색, 「키 설정…」만 활성), 열려 있던 카카오 미리보기는 다른 지도로 바뀌며
+          임시 서버가 내려가 포트가 해제됩니다. 취소하면 아무것도 바뀌지 않습니다. 빈칸 저장으로
+          지우는 기존 방법도 그대로 쓸 수 있습니다. Azure 키 설정도 단순 입력 창에서 이 버튼이
+          있는 대화상자로 바뀌었습니다.
         - 수정: 메뉴 아이콘, 정보 창 로고, OpenStreetMap·Azure 지도 서브메뉴 아이콘이
           보이지 않던 리소스 경로를 바로잡았고, 옛 플러그인 레이어를 새 형식으로
           바꿀 때 나던 오류(setVisible)를 고쳤습니다.
@@ -129,7 +145,19 @@ changelog=
           announced once per reason per session in the message bar, but never
           blocked; network failures, timeouts, 429 and 5xx leave the state alone.
           Saving a key runs a connection test at once (the key is kept even if it
-          fails); nothing is verified at QGIS start.
+          fails); nothing is verified at QGIS start. Kakao is preview-only: the
+          menu tooltip, the key dialog and a standing line above the map in the
+          Preview window say so ("not addable as a QGIS layer because of the
+          terms of use"); when the centre of the main map is outside Korea
+          (simple box 124-132 E, 33-38.7 N, including Dokdo, Marado and
+          Baengnyeongdo) the line adds that Kakao Maps covers Korea only (for the
+          cadastral overlay also that it draws domestic zoning only) and removes
+          it when you come back. Both key dialogs (Azure and Kakao) now have a
+          "키 지우기" (clear key) button, enabled only while a key is stored: after
+          a confirmation it removes the key and its status values, greys the menu
+          entries, switches an open Kakao preview to another map and frees the
+          local port; cancelling changes nothing, saving an empty field still
+          deletes the key.
     4.1.5
         - 공식 저장소 보안 검사 대응: 개발용 업로드 스크립트(plugin_upload.py)와
           Windows 배치 파일(.bat 2개)을 패키지에서 제거 (플러그인 동작과 무관).
