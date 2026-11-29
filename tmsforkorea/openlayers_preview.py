@@ -440,9 +440,11 @@ class PreviewWidget(QWidget):
             self.lbNotice.clear()
             self.lbNotice.setVisible(False)
             return
-        html = ['<span style="color:#6b6b6b">%s</span>' % html_escape(lines[0])]
+        # line 1 keeps the theme's text colour (readable on light and dark);
+        # line 2 is an amber that reads on both too
+        html = [html_escape(lines[0])]
         if len(lines) > 1:
-            html.append('<span style="color:#b45f06">%s</span>' % html_escape(lines[1]))
+            html.append('<span style="color:#d4810f">%s</span>' % html_escape(lines[1]))
         self.lbNotice.setText("<br>".join(html))
         self.lbNotice.setVisible(True)
 
