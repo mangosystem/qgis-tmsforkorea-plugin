@@ -173,14 +173,16 @@ class OpenlayersPlugin:
         st = api_keys.state(api_keys.KAKAO)
         self._kakaoOpenAction.setEnabled(st != api_keys.UNSET)
         self._kakaoOpenAction.setText("카카오 지도 미리보기 열기" + api_keys.suffixFor(api_keys.KAKAO))
+        only = "카카오 지도는 " + kakao_map.PREVIEW_ONLY_TIP + "."
         if st == api_keys.UNSET:
-            tip = "먼저 「카카오 JavaScript 키 설정…」에서 키를 입력해 주세요."
+            tip = "먼저 「카카오 JavaScript 키 설정…」에서 키를 입력해 주세요.\n" + only
         elif st == api_keys.CHECK:
             tip = ("저장된 JavaScript 키가 거부되었습니다. 열 수는 있지만 지도가 나오지 않으면 "
-                   "「카카오 JavaScript 키 설정…」에서 키·도메인을 확인해 주세요.")
+                   "「카카오 JavaScript 키 설정…」에서 키·도메인을 확인해 주세요.\n" + only)
         else:
-            tip = "카카오 지도는 미리보기 창에서만 표시됩니다(약관상 QGIS 레이어로 추가할 수 없음)."
+            tip = only
         self._kakaoOpenAction.setToolTip(tip)
+        self._kakaoOpenAction.setStatusTip(only)
 
     def _refreshKeyMenuState(self):
         self._refreshAzureMenuState()

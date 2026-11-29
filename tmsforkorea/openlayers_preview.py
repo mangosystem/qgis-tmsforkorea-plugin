@@ -235,7 +235,7 @@ class PreviewWidget(QWidget):
                 else:
                     text, usable, tip = lt.displayName, True, ""
                 if isKakao:
-                    tip = (tip + "\n" if tip else "") + "카카오 지도는 미리보기 창에서만 표시됩니다."
+                    tip = (tip + "\n" if tip else "") + "카카오 지도는 " + kakao_map.PREVIEW_ONLY_TIP + "."
             else:
                 text, usable, tip = lt.displayName, True, ""
             self.cbType.addItem(text, lt.layerTypeId)
@@ -292,7 +292,7 @@ class PreviewWidget(QWidget):
         on = getattr(self, "_controlsOn", False)
         kakao = getattr(self.currentLayerType(), "isKakao", False)
         self.pbAdd.setEnabled(on and not kakao)
-        self.pbAdd.setToolTip("카카오 지도는 약관상 QGIS 레이어로 추가할 수 없습니다"
+        self.pbAdd.setToolTip("카카오 지도는 " + kakao_map.PREVIEW_ONLY_TIP + "."
                               if kakao else "이 지도를 프로젝트에 레이어로 추가")
 
     def _showMode(self, mode):

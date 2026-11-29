@@ -8,7 +8,7 @@ from qgis.PyQt.QtWidgets import (QApplication, QDialog, QDialogButtonBox,
                                  QFormLayout, QLabel, QLineEdit, QMessageBox,
                                  QPushButton, QSpinBox, QVBoxLayout)
 
-from . import key_check
+from . import api_keys, kakao_map, key_check
 
 KAKAO_CONSOLE_URL = "https://developers.kakao.com/console/app"
 
@@ -24,8 +24,8 @@ class KakaoKeyDialog(QDialog):
         QDialog.__init__(self, parent)
         self.setWindowTitle("카카오 지도 — JavaScript 키 설정")
         info = QLabel(
-            "카카오 지도는 사용자 본인의 <b>JavaScript 키</b>가 필요하며, 미리보기 창에서만 "
-            "표시됩니다(카카오 약관상 QGIS 레이어로는 추가할 수 없습니다).<br><br>"
+            "<b>카카오 지도는 미리보기 전용입니다.</b> " + kakao_map.PREVIEW_ONLY_TIP + ".<br><br>"
+            "사용자 본인의 <b>JavaScript 키</b>가 필요합니다.<br><br>"
             "1. <a href=\"%s\">카카오 개발자 콘솔</a>에서 앱을 만들고 "
             "<b>플랫폼 키 &gt; JavaScript 키</b>를 복사합니다.<br>"
             "2. <b>제품 설정 &gt; 카카오맵 &gt; 사용 설정</b>을 ON 으로 바꿉니다.<br>"
