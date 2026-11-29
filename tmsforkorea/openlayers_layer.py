@@ -35,6 +35,12 @@ debuglevel = 0  # 0 (none) - 4 (all)
 # Layer type names (stored in projects as ol_layer_type) of the Kakao layers of
 # the 3.x versions: "Kakao Street", "Kakao Hybrid", ...
 LEGACY_KAKAO_PREFIX = "Kakao "
+LEGACY_KAKAO_EPSG = "EPSG:5181"
+
+# QGIS 3.x does not store the layer's custom properties for plugin layers, so
+# a project written by 3.0.5 does not contain which map the layer showed.  The
+# plugin therefore also writes it into this attribute of the <maplayer> element.
+TYPE_ATTRIBUTE = "tms_layer_type"
 
 
 def debug(msg, verbosity=1):
@@ -329,6 +335,16 @@ class OpenlayersRenderer(QgsMapLayerRenderer):
             self.loop.exit()
 
 
+class _EmptyRenderer(QgsMapLayerRenderer):
+    """Renders nothing (layers whose map is no longer available)."""
+
+    def __init__(self, layer):
+        QgsMapLayerRenderer.__init__(self, layer.id())
+
+    def render(self):
+        return True
+
+
 class OpenlayersLayer(QgsPluginLayer):
 
     LAYER_TYPE = "openlayers"
@@ -357,6 +373,8 @@ class OpenlayersLayer(QgsPluginLayer):
         ol_layer_type = None
         ol_layer_type_name = self.customProperty(
             OpenlayersLayer.LAYER_PROPERTY, "")
+        if ol_layer_type_name == "":
+            ol_layer_type_name = node.toElement().attribute(TYPE_ATTRIBUTE, "")
         if ol_layer_type_name != "":
             ol_layer_type = self.olLayerTypeRegistry.getByName(
                 ol_layer_type_name)
@@ -368,19 +386,36 @@ class OpenlayersLayer(QgsPluginLayer):
             if ol_layer_type_idx != -1:
                 ol_layer_type = self.olLayerTypeRegistry.getById(
                     ol_layer_type_idx)
+            else:
+                # Projects saved by 3.0.5 carry neither: recover the type
+                # from the layer name the plugin gave the layer when adding it
+                # ("Naver Street", "Kakao Street", ...) and, for Kakao, from
+                # its CRS.
+                ol_layer_type_name = self._guessTypeName(node)
+                ol_layer_type = self.olLayerTypeRegistry.getByName(
+                    ol_layer_type_name)
+                if ol_layer_type is None and ol_layer_type_name != "":
+                    for lt in self.olLayerTypeRegistry.types():
+                        if lt.displayName == ol_layer_type_name:
+                            ol_layer_type = lt
+                            break
 
         if ol_layer_type is not None:
             self.setLayerType(ol_layer_type)
             return True
 
-        if ol_layer_type_name.startswith(LEGACY_KAKAO_PREFIX):
+        if self._isKakaoNode(node, ol_layer_type_name):
             # Kakao layers of the 3.x versions cannot be shown any more.  Keep
             # the layer (valid, no layer type) so projectLoaded() can tell the
             # user; the stored ol_layer_type property is written back on save.
             self.layerType = None
+            if not ol_layer_type_name.startswith(LEGACY_KAKAO_PREFIX):
+                ol_layer_type_name = LEGACY_KAKAO_PREFIX + "(unknown)"
+            self.setCustomProperty(OpenlayersLayer.LAYER_PROPERTY,
+                                   ol_layer_type_name)
             QgsMessageLog.logMessage(
                 "Kakao layer '%s' (%s) is no longer available"
-                % (self.name(), ol_layer_type_name),
+                % (self.name(), ol_layer_type_name or "type unknown"),
                 "TMS for Korea", Qgis.MessageLevel.Warning)
             return True
 
@@ -407,8 +442,31 @@ class OpenlayersLayer(QgsPluginLayer):
                                  Qgis.MessageLevel.Warning)
         return False
 
+    @staticmethod
+    def _guessTypeName(node):
+        """Best guess of the layer type name of a 3.x plugin layer node."""
+        element = node.toElement()
+        name = element.firstChildElement("layername").text().strip()
+        if name != "":
+            return name
+        return ""
+
+    @staticmethod
+    def _isKakaoNode(node, typeName):
+        if typeName.startswith(LEGACY_KAKAO_PREFIX):
+            return True
+        element = node.toElement()
+        authid = element.firstChildElement("srs").firstChildElement(
+            "spatialrefsys").firstChildElement("authid").text().strip()
+        return authid == LEGACY_KAKAO_EPSG
+
     def writeXml(self, node, doc, context):
         element = node.toElement()
+        if self.layerType is not None:
+            element.setAttribute(TYPE_ATTRIBUTE, self.layerType.layerTypeName)
+        elif self.customProperty(OpenlayersLayer.LAYER_PROPERTY, "") != "":
+            element.setAttribute(TYPE_ATTRIBUTE, self.customProperty(
+                OpenlayersLayer.LAYER_PROPERTY, ""))
         # write plugin layer type to project
         # (essential to be read from project)
         element.setAttribute("type", "plugin")
@@ -428,8 +486,11 @@ class OpenlayersLayer(QgsPluginLayer):
         self.setExtent(QgsRectangle(ext[0], ext[1], ext[2], ext[3]))
 
     def createMapRenderer(self, context):
-        # QtWebKit unavailable in QGIS 4.x; return None (no-op renderer)
-        return None
+        # The QtWebKit renderer is gone.  Returning None here crashes QGIS
+        # while it draws a project that still contains one of these layers
+        # (e.g. the Kakao placeholder), so hand back a renderer that draws
+        # nothing.
+        return _EmptyRenderer(self)
                                   
     def setTransformContext(self, transformContext):
         exta = 1

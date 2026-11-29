@@ -443,10 +443,14 @@ class OpenlayersPlugin:
             if layer.providerType() != "wms":
                 continue
             src = layer.source()
-            if VWORLD_GRAY_DEAD_PATH not in src:
+            # QGIS 4 percent-encodes the url inside the source, QGIS 3 does not
+            enc = lambda path: path.replace("/", "%2F")
+            if VWORLD_GRAY_DEAD_PATH not in src and enc(VWORLD_GRAY_DEAD_PATH) not in src:
                 continue
             oldName = layer.name()
-            layer.setDataSource(src.replace(VWORLD_GRAY_DEAD_PATH, VWORLD_WHITE_PATH),
+            src = src.replace(VWORLD_GRAY_DEAD_PATH, VWORLD_WHITE_PATH)
+            src = src.replace(enc(VWORLD_GRAY_DEAD_PATH), enc(VWORLD_WHITE_PATH))
+            layer.setDataSource(src,
                                 newName if oldName in VWORLD_GRAY_OLD_NAMES else oldName,
                                 "wms", QgsDataProvider.ProviderOptions())
             migrated.append(oldName)
