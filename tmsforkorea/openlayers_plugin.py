@@ -40,7 +40,10 @@ from .weblayers.weblayer_registry import WebLayerTypeRegistry
 from .weblayers.vworld_maps import (OlVWorldStreetLayer,
                                     OlVWorldSatelliteLayer,
                                     OlVWorldGrayLayer,
-                                    OlVWorldHybridLayer)
+                                    OlVWorldHybridLayer,
+                                    VWORLD_GRAY_DEAD_PATH,
+                                    VWORLD_WHITE_PATH,
+                                    VWORLD_GRAY_OLD_NAMES)
 
 from .weblayers.naver_maps import (OlNaverStreetLayer,
                                    OlNaverHybridLayer,
@@ -424,6 +427,35 @@ class OpenlayersPlugin:
                         self.replaceLayer(rootGroup, layer, xyzLayer)
         if unavailable:
             self._notifyUnavailableLayers(unavailable)
+        self._migrateVWorldGray()
+
+    def _migrateVWorldGray(self):
+        """Point saved VWorld Gray raster layers at the live 'white' style.
+
+        The old 2d/gray/service URL answers 404, so a project saved with the
+        gray layer would only show a blank map.
+        """
+        migrated = []
+        newName = OlVWorldGrayLayer().displayName
+        for layer in list(QgsProject.instance().mapLayers().values()):
+            if layer.type() != Qgis.LayerType.Raster:
+                continue
+            if layer.providerType() != "wms":
+                continue
+            src = layer.source()
+            if VWORLD_GRAY_DEAD_PATH not in src:
+                continue
+            oldName = layer.name()
+            layer.setDataSource(src.replace(VWORLD_GRAY_DEAD_PATH, VWORLD_WHITE_PATH),
+                                newName if oldName in VWORLD_GRAY_OLD_NAMES else oldName,
+                                "wms", QgsDataProvider.ProviderOptions())
+            migrated.append(oldName)
+        if migrated:
+            msg = ("브이월드 회색(흑백) 지도 서비스가 종료되어 백지도 서비스로 바꿨습니다: %s"
+                   % ", ".join("'%s'" % n for n in migrated))
+            self.iface.messageBar().pushMessage(
+                "TMS for Korea", msg, level=Qgis.MessageLevel.Info, duration=8)
+            QgsMessageLog.logMessage(msg, "TMS for Korea", Qgis.MessageLevel.Info)
 
     def _notifyUnavailableLayers(self, names):
         msg = ("카카오 지도는 더 이상 제공되지 않아 열지 못했습니다: %s. "
