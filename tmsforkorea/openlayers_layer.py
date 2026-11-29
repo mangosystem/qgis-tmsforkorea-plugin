@@ -336,7 +336,7 @@ class OpenlayersRenderer(QgsMapLayerRenderer):
 
 
 class _EmptyRenderer(QgsMapLayerRenderer):
-    """Renders nothing (layers whose map is no longer available)."""
+    """Renders nothing (Kakao layers, which cannot be opened as QGIS layers)."""
 
     def __init__(self, layer):
         QgsMapLayerRenderer.__init__(self, layer.id())
@@ -405,7 +405,8 @@ class OpenlayersLayer(QgsPluginLayer):
             return True
 
         if self._isKakaoNode(node, ol_layer_type_name):
-            # Kakao layers of the 3.x versions cannot be shown any more.  Keep
+            # Kakao layers of the 3.x versions cannot be opened as QGIS layers
+            # (Kakao's terms; Kakao Maps is preview-window only).  Keep
             # the layer (valid, no layer type) so projectLoaded() can tell the
             # user; the stored ol_layer_type property is written back on save.
             self.layerType = None
@@ -414,7 +415,8 @@ class OpenlayersLayer(QgsPluginLayer):
             self.setCustomProperty(OpenlayersLayer.LAYER_PROPERTY,
                                    ol_layer_type_name)
             QgsMessageLog.logMessage(
-                "Kakao layer '%s' (%s) is no longer available"
+                "Kakao layer '%s' (%s) cannot be opened as a QGIS layer "
+                "(Kakao terms); Kakao Maps is available in the preview window"
                 % (self.name(), ol_layer_type_name or "type unknown"),
                 "TMS for Korea", Qgis.MessageLevel.Warning)
             return True

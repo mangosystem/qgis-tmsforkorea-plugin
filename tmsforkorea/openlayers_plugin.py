@@ -608,7 +608,9 @@ class OpenlayersPlugin:
             QgsMessageLog.logMessage(msg, "TMS for Korea", Qgis.MessageLevel.Info)
 
     def _notifyUnavailableLayers(self, names):
-        msg = ("카카오 지도는 더 이상 제공되지 않아 열지 못했습니다: %s. "
+        msg = ("카카오 지도는 약관상 QGIS 레이어로 열 수 없습니다: %s. "
+               "카카오 지도는 「웹 > TMS for Korea > 카카오 지도 > 카카오 지도 미리보기 열기」에서 "
+               "볼 수 있습니다(본인 JavaScript 키 필요). "
                "레이어는 프로젝트에 남아 있지만 지도는 표시되지 않습니다."
                % ", ".join("'%s'" % n for n in names))
         self.iface.messageBar().pushMessage(
