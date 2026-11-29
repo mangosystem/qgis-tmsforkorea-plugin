@@ -32,6 +32,10 @@ from qgis.core import (QgsMapLayerRenderer, Qgis, QgsMessageLog,
 
 debuglevel = 0  # 0 (none) - 4 (all)
 
+# Layer type names (stored in projects as ol_layer_type) of the Kakao layers of
+# the 3.x versions: "Kakao Street", "Kakao Hybrid", ...
+LEGACY_KAKAO_PREFIX = "Kakao "
+
 
 def debug(msg, verbosity=1):
     if debuglevel >= verbosity:
@@ -369,26 +373,37 @@ class OpenlayersLayer(QgsPluginLayer):
             self.setLayerType(ol_layer_type)
             return True
 
-        fallback = self.olLayerTypeRegistry.getByName("OpenStreetMap")
+        if ol_layer_type_name.startswith(LEGACY_KAKAO_PREFIX):
+            # Kakao layers of the 3.x versions cannot be shown any more.  Keep
+            # the layer (valid, no layer type) so projectLoaded() can tell the
+            # user; the stored ol_layer_type property is written back on save.
+            self.layerType = None
+            QgsMessageLog.logMessage(
+                "Kakao layer '%s' (%s) is no longer available"
+                % (self.name(), ol_layer_type_name),
+                "TMS for Korea", Qgis.MessageLevel.Warning)
+            return True
+
+        fallback = self.olLayerTypeRegistry.getByName("OSM Standard")
         if fallback is not None:
             self.setLayerType(fallback)
-            msg = ("Obsolete or unknown layer type '%s', using OpenStreetMap "
-                   "instead") % ol_layer_type_name
-            self.iface.messageBar().pushMessage("OpenLayers Plugin", msg,
+            msg = ("알 수 없거나 더 이상 지원하지 않는 레이어 종류 '%s' 는 "
+                   "OpenStreetMap 으로 대체했습니다.") % ol_layer_type_name
+            self.iface.messageBar().pushMessage("TMS for Korea", msg,
                                                 level=Qgis.MessageLevel.Warning)
-            QgsMessageLog.logMessage(msg, "OpenLayers Plugin",
+            QgsMessageLog.logMessage(msg, "TMS for Korea",
                                      Qgis.MessageLevel.Warning)
             return True
 
-        # No matching layer type and no OSM fallback available — mark invalid
+        # No matching layer type and no OSM fallback available -- mark invalid
         # so QGIS shows the layer as broken rather than crashing in projectLoaded.
         self.setValid(False)
-        msg = ("Layer '%s' uses a provider no longer supported in QGIS 4 "
-               "('%s'). The layer has been removed. Please re-add it from "
-               "the TMS for Korea menu.") % (self.name(), ol_layer_type_name)
-        self.iface.messageBar().pushMessage("OpenLayers Plugin", msg,
+        msg = ("레이어 '%s' 는 더 이상 지원하지 않는 종류('%s')입니다. "
+               "'웹 > TMS for Korea' 메뉴에서 다시 추가해 주세요.") % (
+                   self.name(), ol_layer_type_name)
+        self.iface.messageBar().pushMessage("TMS for Korea", msg,
                                             level=Qgis.MessageLevel.Warning)
-        QgsMessageLog.logMessage(msg, "OpenLayers Plugin",
+        QgsMessageLog.logMessage(msg, "TMS for Korea",
                                  Qgis.MessageLevel.Warning)
         return False
 

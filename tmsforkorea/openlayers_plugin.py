@@ -27,9 +27,9 @@ from qgis.PyQt.QtCore import (QSettings, QTranslator, QCoreApplication, qVersion
 from qgis.PyQt.QtWidgets import (QApplication, QLineEdit, QInputDialog,
                                  QAction, QMenu)
 from qgis.PyQt.QtGui import QIcon
-from qgis.core import (QgsCoordinateTransform, Qgis, QgsProject,
-                       QgsPluginLayerRegistry, QgsLayerTree, QgsLayerTreeLayer,
-                       QgsRasterLayer, QgsMessageLog)
+from qgis.core import (QgsApplication, QgsCoordinateTransform, Qgis,
+                       QgsDataProvider, QgsProject, QgsLayerTree,
+                       QgsLayerTreeLayer, QgsRasterLayer, QgsMessageLog)
 
 from . import resources_rc
 from .about_dialog import AboutDialog
@@ -91,7 +91,11 @@ class OpenlayersPlugin:
         # Lazy-construct the About dialog on first use so any Qt6 enum quirks
         # in the generated ui_about_dialog.py do not block plugin load.
         self.dlgAbout = None
-        self.pluginLayerRegistry = QgsPluginLayerRegistry()
+        # Must be the application-wide registry: QgsProject looks plugin
+        # layers up there when a project is opened.  (A private
+        # QgsPluginLayerRegistry() instance is never consulted by QGIS, so
+        # projects saved with plugin layers could not be re-opened.)
+        self.pluginLayerRegistry = QgsApplication.pluginLayerRegistry()
         # Naver UA workaround: registered in initGui, removed in unload.
         self._naverUaPreprocessorId = None
         # Azure Maps layer types tracked separately so we can toggle their
@@ -322,9 +326,10 @@ class OpenlayersPlugin:
             self._preview.unload()
             self._preview = None
 
-        # Unregister plugin layer type
+        # Unregister plugin layer type from the application registry
         self.pluginLayerRegistry.removePluginLayerType(
             OpenlayersLayer.LAYER_TYPE)
+        self.pluginLayerType = None
 
         # Tear down the Naver UA preprocessor so the rewrite is no longer
         # active after the plugin is unloaded.
@@ -396,20 +401,37 @@ class OpenlayersPlugin:
             mapCanvas.setExtent(mapExtent)
 
     def projectLoaded(self):
-        # replace old OpenlayersLayer with XYZ layer(OL plugin <= 1.3.6)
+        # replace old OpenlayersLayer with XYZ layer (projects saved by the
+        # QtWebKit based 3.x versions: Naver, ...).  Iterate over a copy:
+        # replaceLayer() adds/removes layers while we loop.
         rootGroup = self.iface.layerTreeView().layerTreeModel().rootGroup()
-        for layer in QgsProject.instance().mapLayers().values():
+        unavailable = []
+        for layer in list(QgsProject.instance().mapLayers().values()):
             if layer.type() == Qgis.LayerType.PluginLayer and layer.pluginLayerType() == OpenlayersLayer.LAYER_TYPE:
-                # Defensive: readXml may have set layerType=None when the
-                # stored ol_layer_type is unregistered and OSM fallback is absent.
+                # readXml sets layerType=None for layer types that cannot be
+                # shown any more (Kakao) -- tell the user instead of leaving
+                # a silently empty layer behind.
                 if layer.layerType is None:
+                    unavailable.append(layer.name())
                     continue
                 if layer.layerType.hasXYZUrl():
                     # replace layer
                     xyzLayer, url = self.createXYZLayer(layer.layerType,
                                                         layer.name())
-                    if xyzLayer.isValid():
+                    # createXYZLayer returns a layer-tree group for multi-URL
+                    # types; only a plain raster layer can replace the old one
+                    if isinstance(xyzLayer, QgsRasterLayer) and xyzLayer.isValid():
                         self.replaceLayer(rootGroup, layer, xyzLayer)
+        if unavailable:
+            self._notifyUnavailableLayers(unavailable)
+
+    def _notifyUnavailableLayers(self, names):
+        msg = ("카카오 지도는 더 이상 제공되지 않아 열지 못했습니다: %s. "
+               "레이어는 프로젝트에 남아 있지만 지도는 표시되지 않습니다."
+               % ", ".join("'%s'" % n for n in names))
+        self.iface.messageBar().pushMessage(
+            "TMS for Korea", msg, level=Qgis.MessageLevel.Warning, duration=0)
+        QgsMessageLog.logMessage(msg, "TMS for Korea", Qgis.MessageLevel.Warning)
 
     def _hasOlLayer(self):
         for layer in QgsProject.instance().mapLayers().values():
