@@ -135,6 +135,7 @@ class PreviewWidget(QWidget):
         top.addWidget(self.pbAdd)
 
         self.lbStatus = QLabel("")
+        self.lbStatus.setWordWrap(True)      # key / network messages are long
         self.lbStatus.setVisible(False)
 
         self.canvas = QgsMapCanvas(self)
