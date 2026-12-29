@@ -4,7 +4,7 @@ qgisMinimumVersion=3.40
 qgisMaximumVersion=4.99
 description=Korean web map tile layers for QGIS 3.40+ and 4.x — VWorld, Naver, OpenStreetMap and Azure Maps (own subscription key), plus Kakao Maps in the preview window (own JavaScript key)
 about=한국 사용자를 위한 QGIS 지도 타일 플러그인입니다. 브이월드, 네이버 지도, OpenStreetMap, Azure 지도를 XYZ 타일 레이어로 추가합니다 (QGIS 3.40 이상 및 4.x 지원. Azure 지도는 사용자 본인의 구독 키가 필요합니다). 카카오 지도는 공식 JavaScript SDK 로 「미리보기」 창에서만 표시되며(약관상 QGIS 레이어로 추가할 수 없음) 사용자 본인의 카카오 JavaScript 키가 필요합니다. English: QGIS plugin for Korean and international users. Adds Korean web map tile layers (VWorld, Naver, OpenStreetMap, Azure Maps) as XYZ layers for QGIS 3.40 or later and 4.x. Azure Maps requires your own subscription key. Kakao Maps is shown only in the preview window through Kakao's official JavaScript SDK and needs your own Kakao JavaScript key.
-version=4.1.6
+version=4.1.7
 
 # tags are comma separated with spaces allowed
 tags=openlayers, vworld, naver, openstreetmap, osm, cadastral, azure, azure maps, kakao
@@ -26,6 +26,11 @@ email=mapplus@gmail.com
 
 # Uncomment the following line and add your changelog entries:
 changelog=
+    4.1.7
+        - 공식 저장소(plugins.qgis.org) 보안 검사에서 차단된 코드 한 곳(카카오 지도 창을
+          닫을 때 예외를 조용히 넘기던 부분, Bandit B110)을 정리했습니다. 기능은 4.1.6 과
+          같습니다. 4.1.6 은 공식 저장소에 게시되지 않았으므로, 3.0.5·4.1.5 에서 바로
+          올리시는 분은 아래 4.1.6 의 변경 사항을 함께 봐 주세요.
     4.1.6
         - QGIS 3 호환: 최저 지원 QGIS 3.40 LTR, 주 지원 QGIS 4.4 LTR.
           QGIS 3.40·3.44 LTR(Qt5)과 QGIS 4.x(Qt6) 양쪽에서 같은 코드로 동작하며,
