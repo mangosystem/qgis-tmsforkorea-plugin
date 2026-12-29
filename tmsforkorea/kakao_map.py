@@ -18,6 +18,7 @@ module never touches a tile URL.  It
 The JavaScript key is handed to the page by a script call after it loaded; it
 is never written into the served HTML, a URL of ours, or a log.
 """
+import contextlib
 import http.server
 import json
 import math
@@ -353,11 +354,9 @@ class KakaoWebView(QWidget):
             self._view.loadFinished.disconnect(self.loaded)
         except (TypeError, RuntimeError):
             pass
-        try:
+        with contextlib.suppress(Exception):
             self._view.stop()
             self._view.load(QUrl("about:blank"))
-        except Exception:
-            pass
         self.hide()
         self._view.deleteLater()
         self.deleteLater()

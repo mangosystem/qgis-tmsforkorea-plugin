@@ -581,6 +581,9 @@ class OpenlayersPlugin:
         The old 2d/gray/service URL answers 404, so a project saved with the
         gray layer would only show a blank map.
         """
+        def enc(path):
+            return path.replace("/", "%2F")
+
         migrated = []
         newName = OlVWorldGrayLayer().displayName
         for layer in list(QgsProject.instance().mapLayers().values()):
@@ -590,7 +593,6 @@ class OpenlayersPlugin:
                 continue
             src = layer.source()
             # QGIS 4 percent-encodes the url inside the source, QGIS 3 does not
-            enc = lambda path: path.replace("/", "%2F")
             if VWORLD_GRAY_DEAD_PATH not in src and enc(VWORLD_GRAY_DEAD_PATH) not in src:
                 continue
             oldName = layer.name()
