@@ -13,23 +13,23 @@ casual map browsing. The key is stored in QSettings at
 plugin load takes effect without restart.
 """
 
-from qgis.PyQt.QtCore import QSettings
+from .. import api_keys
 from .weblayer import WebLayer3857
 
 
-AZURE_MAPS_KEY_SETTING = "Plugin-OpenLayers/azure_maps_key"
+AZURE_MAPS_KEY_SETTING = "Plugin-OpenLayers/azure_maps_key"   # see api_keys.py
 AZURE_MAPS_API_VERSION = "2024-04-01"
 AZURE_MAPS_SIGNUP_URL = "https://azure.microsoft.com/products/azure-maps"
 
 
 def getAzureMapsKey():
     """Return the configured Azure Maps subscription key or an empty string."""
-    return QSettings().value(AZURE_MAPS_KEY_SETTING, "", type=str)
+    return api_keys.getKey(api_keys.AZURE)
 
 
 def setAzureMapsKey(key):
     """Persist *key* in QSettings (or clear it when *key* is empty)."""
-    QSettings().setValue(AZURE_MAPS_KEY_SETTING, key or "")
+    api_keys.setKey(api_keys.AZURE, key)
 
 
 def buildAzureMapsUrl(tilesetId):
